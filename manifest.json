@@ -1,0 +1,21 @@
+{
+  "name": "Café Carolers Songbook",
+  "short_name": "Café Carolers",
+  "description": "Google Café Carolers interactive songbook, polyphonic pitch synthesizer, finger-played piano, and 4-part SATB Practice Mode.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#16291C",
+  "theme_color": "#16291C",
+  "icons": [
+    {
+      "src": "assets/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

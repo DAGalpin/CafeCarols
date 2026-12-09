@@ -1,0 +1,1282 @@
+import {
+  MUSICAL_MODES,
+  PITCH_CLASSES,
+  TIMBRE_LIST,
+  VOICE_PARTS,
+  VOICE_PART_ORDER,
+  createMusicalKey,
+  midiToLabel,
+  parsePitchClass,
+  toMidiNote,
+  tonicMidiNote,
+} from './musicTheory.js';
+import { PianoKeyboardComponent } from './pianoKeyboard.js';
+import {
+  CarolScore,
+  ScorePlaybackEngine,
+  shouldAutoPlayTonicOnCarolChange,
+} from './scoreEngine.js';
+import { searchCarols } from './searchEngine.js';
+import { SheetMusicViewer } from './sheetViewer.js';
+import { CafeWebSynthesizer } from './synth.js';
+
+const STORAGE_PREFS_KEY = 'cafe_carolers_web_prefs_v1';
+const STORAGE_OVERRIDES_KEY = 'cafe_carolers_web_key_overrides_v1';
+
+const PLAY_ICON_PATH = 'M8 5v14l11-7z';
+const PAUSE_ICON_PATH = 'M6 19h4V5H6v14zm8-14v14h4V5h-4z';
+const CHEVRON_DOWN_PATH = 'M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z';
+const CHEVRON_UP_PATH = 'M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z';
+
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+class CafeCarolersWebApp {
+  constructor() {
+    this.synth = new CafeWebSynthesizer();
+    this.practiceEngine = new ScorePlaybackEngine(this.synth);
+
+    this.bundledDoc = null;
+    this.doc = null;
+    this.scoresByCarolId = new Map();
+    this.scoresByPage = new Map();
+
+    // User preferences (persisted in localStorage)
+    this.prefs = this.loadPrefs();
+    this.manualKeyOverrides = this.loadOverrides(); // anchorPage -> { tonicId, modeId }
+    this.externalPageKeys = new Map();
+
+    // UI state
+    this.currentPageIndex = 0;
+    this.currentCarol = null;
+    this.detectedKey = null;
+    this.isPianoPopupOpen = true;
+    this.isPianoExpanded = true;
+    this.isKeyPickerExpanded = false;
+    this.pickerMode = MUSICAL_MODES.MAJOR;
+    this.isPracticePanelOpen = false;
+    this.isSearchOpen = false;
+    this.searchQuery = '';
+    this.selectedKeyFilter = null; // semitone or null
+    this.tappedNote = null;
+    this.lastAnnouncedCarolAnchorPage = null;
+
+    this.autoPlayTimer = null;
+    this.toastTimer = null;
+    this.tappedNoteTimer = null;
+    this.isScrubbing = false;
+
+    this.cacheDom();
+    this.initComponents();
+    this.bindEvents();
+    this.applyPrefsToUi();
+    this.registerServiceWorker();
+    this.synth.loadPianoSoundFont('assets/grand_piano.sf2');
+    this.loadBundledData();
+  }
+
+  loadPrefs() {
+    const defaults = {
+      autoPlayOnCarolChange: true,
+      tonicPlaybackMode: 'TONIC_ARPEGGIO',
+      synthTimbre: 'WARM_PIANO',
+      baseOctave: 4,
+    };
+    try {
+      const raw = localStorage.getItem(STORAGE_PREFS_KEY);
+      if (!raw) return defaults;
+      return { ...defaults, ...JSON.parse(raw) };
+    } catch {
+      return defaults;
+    }
+  }
+
+  savePrefs() {
+    try {
+      localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(this.prefs));
+    } catch {
+      // ignore storage quota / private mode
+    }
+  }
+
+  loadOverrides() {
+    try {
+      const raw = localStorage.getItem(STORAGE_OVERRIDES_KEY);
+      if (!raw) return new Map();
+      return new Map(Object.entries(JSON.parse(raw)).map(([k, v]) => [Number(k), v]));
+    } catch {
+      return new Map();
+    }
+  }
+
+  saveOverrides() {
+    try {
+      const obj = {};
+      for (const [k, v] of this.manualKeyOverrides.entries()) obj[k] = v;
+      localStorage.setItem(STORAGE_OVERRIDES_KEY, JSON.stringify(obj));
+    } catch {
+      // ignore
+    }
+  }
+
+  cacheDom() {
+    const q = (id) => document.getElementById(id);
+    this.el = {
+      // Header
+      btnLogoSearch: q('btn-logo-search'),
+      btnTitleSearch: q('btn-title-search'),
+      carolTitle: q('carol-title'),
+      pageSubtitle: q('page-subtitle'),
+      topbarKeyChip: q('topbar-key-chip'),
+      btnPrevPage: q('btn-prev-page'),
+      btnNextPage: q('btn-next-page'),
+      btnZoomOut: q('btn-zoom-out'),
+      btnZoomReset: q('btn-zoom-reset'),
+      btnZoomIn: q('btn-zoom-in'),
+      btnOpenSearch: q('btn-open-search'),
+      btnTogglePractice: q('btn-toggle-practice'),
+      btnTogglePiano: q('btn-toggle-piano'),
+
+      // Stage
+      stage: q('sheet-stage'),
+      btnStagePrev: q('btn-stage-prev'),
+      btnStageNext: q('btn-stage-next'),
+      toastBanner: q('toast-banner'),
+      toastBannerText: q('toast-banner-text'),
+
+      // Piano Popup
+      pianoPopup: q('piano-popup'),
+      btnKeyPicker: q('btn-key-picker'),
+      pianoKeyName: q('piano-key-name'),
+      pianoKeySource: q('piano-key-source'),
+      btnPlayRoot: q('btn-play-root'),
+      btnPlayArp: q('btn-play-arp'),
+      btnStopSynth: q('btn-stop-synth'),
+      btnPianoCollapse: q('btn-piano-collapse'),
+      iconPianoCollapse: q('icon-piano-collapse'),
+      btnPianoClose: q('btn-piano-close'),
+      startingPitchesRow: q('starting-pitches-row'),
+      keyPickerDrawer: q('key-picker-drawer'),
+      btnModeMajor: q('btn-mode-major'),
+      btnModeMinor: q('btn-mode-minor'),
+      btnResetKey: q('btn-reset-key'),
+      keyPickerGrid: q('key-picker-grid'),
+      pianoBody: q('piano-body'),
+      chkAutoplay: q('chk-autoplay'),
+      btnAutoplayRoot: q('btn-autoplay-root'),
+      btnAutoplayArp: q('btn-autoplay-arp'),
+      timbrePills: q('timbre-pills'),
+      btnOctDown: q('btn-oct-down'),
+      octaveLabel: q('octave-label'),
+      btnOctUp: q('btn-oct-up'),
+      pianoKeyboard: q('piano-keyboard'),
+
+      // Practice Panel
+      practicePanel: q('practice-panel'),
+      btnPracticePlay: q('btn-practice-play'),
+      iconPracticePlay: q('icon-practice-play'),
+      btnPracticeRestart: q('btn-practice-restart'),
+      practiceHeading: q('practice-heading'),
+      practiceSectionBadge: q('practice-section-badge'),
+      practiceTripletBadge: q('practice-triplet-badge'),
+      practiceStatusLine: q('practice-status-line'),
+      practiceTimeReadout: q('practice-time-readout'),
+      btnPracticeClose: q('btn-practice-close'),
+      practiceControlsBody: q('practice-controls-body'),
+      practiceScrubber: q('practice-scrubber'),
+      btnPartsAll: q('btn-parts-all'),
+      satbToggles: q('satb-toggles'),
+      btnBpmMinus: q('btn-bpm-minus'),
+      tempoBpmReadout: q('tempo-bpm-readout'),
+      btnBpmPlus: q('btn-bpm-plus'),
+      tempoSlider: q('tempo-slider'),
+      btnTempoReset: q('btn-tempo-reset'),
+
+      // Floating launchers
+      floatingLaunchers: q('floating-launchers'),
+      fabQuickKey: q('fab-quick-key'),
+      fabQuickKeyLabel: q('fab-quick-key-label'),
+      fabOpenPractice: q('fab-open-practice'),
+      fabOpenPiano: q('fab-open-piano'),
+
+      // Search Modal
+      searchModal: q('search-modal'),
+      searchModalSub: q('search-modal-sub'),
+      btnCloseSearch: q('btn-close-search'),
+      searchInput: q('search-input'),
+      btnClearSearch: q('btn-clear-search'),
+      btnJumpCover: q('btn-jump-cover'),
+      btnJumpToc: q('btn-jump-toc'),
+      inputOpenPdf: q('input-open-pdf'),
+      btnRestoreBundled: q('btn-restore-bundled'),
+      searchKeyFilters: q('search-key-filters'),
+      searchResultsList: q('search-results-list'),
+    };
+  }
+
+  initComponents() {
+    this.viewer = new SheetMusicViewer(this.el.stage, {
+      onNoteTap: (pageIndex, nx, ny) => this.handleNoteTap(pageIndex, nx, ny),
+      onNoteLongPress: (pageIndex, nx, ny) => this.handleNoteLongPress(pageIndex, nx, ny),
+      onSwipePage: (delta) => this.goToPage(this.currentPageIndex + delta),
+      onZoomChange: (scale) => {
+        this.el.btnZoomReset.textContent = `${Math.round(scale * 100)}%`;
+      },
+      onExternalPageKeyDetected: (pageIndex, detected) => {
+        this.externalPageKeys.set(pageIndex, detected);
+        if (this.currentPageIndex === pageIndex && !this.doc?.isBundledDefault) {
+          this.refreshDetectedKey({ triggerAutoPlay: true });
+        }
+      },
+    });
+
+    this.piano = new PianoKeyboardComponent(this.el.pianoKeyboard, {
+      onNoteOn: (midi) => this.synth.noteOn(midi, 0.88, 0, true),
+      onNoteOff: (midi) => this.synth.noteOff(midi, 0),
+    });
+
+    // Build static button groups
+    this.buildTimbreButtons();
+    this.buildKeyPickerGrid();
+    this.buildSatbButtons();
+    this.buildSearchKeyFilters();
+
+    // Subscribe to synth state (lights up piano keys live during arpeggios / root playback)
+    this.synth.subscribe(({ activeMidiNotes, isPlayingSequence }) => {
+      this.piano.setActiveMidiNotes(activeMidiNotes);
+      this.el.btnStopSynth.classList.toggle('is-hidden', !isPlayingSequence);
+    });
+
+    // Subscribe to Practice Mode playback engine
+    this.practiceEngine.subscribe((snap) => this.renderPracticeState(snap));
+  }
+
+  buildTimbreButtons() {
+    this.el.timbrePills.innerHTML = '';
+    for (const timbre of TIMBRE_LIST) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'timbre-btn';
+      btn.dataset.timbre = timbre.id;
+      btn.textContent = timbre.shortName;
+      btn.title = timbre.displayName;
+      btn.addEventListener('click', () => {
+        this.prefs.synthTimbre = timbre.id;
+        this.synth.setTimbre(timbre.id);
+        this.savePrefs();
+        this.applyPrefsToUi();
+      });
+      this.el.timbrePills.appendChild(btn);
+    }
+  }
+
+  buildKeyPickerGrid() {
+    this.el.keyPickerGrid.innerHTML = '';
+    for (const pc of PITCH_CLASSES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'key-option-btn';
+      btn.dataset.semitone = String(pc.semitone);
+      btn.textContent = pc.displayName;
+      btn.addEventListener('click', () => this.selectManualKey(pc, this.pickerMode));
+      this.el.keyPickerGrid.appendChild(btn);
+    }
+  }
+
+  buildSatbButtons() {
+    this.el.satbToggles.innerHTML = '';
+    for (const code of VOICE_PART_ORDER) {
+      const part = VOICE_PARTS[code];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'part-pill is-active';
+      btn.dataset.part = code;
+      btn.innerHTML = `<span class="part-pill__dot" style="background:${part.color}"></span><span>${part.displayName}</span>`;
+      btn.addEventListener('click', () => this.practiceEngine.togglePart(code));
+      this.el.satbToggles.appendChild(btn);
+    }
+  }
+
+  buildSearchKeyFilters() {
+    this.el.searchKeyFilters.innerHTML = '';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'key-filter-chip is-active';
+    allBtn.dataset.semitone = '';
+    allBtn.textContent = 'All Keys';
+    allBtn.addEventListener('click', () => this.setSearchKeyFilter(null));
+    this.el.searchKeyFilters.appendChild(allBtn);
+
+    for (const pc of PITCH_CLASSES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'key-filter-chip';
+      btn.dataset.semitone = String(pc.semitone);
+      btn.textContent = pc.displayName;
+      btn.addEventListener('click', () => {
+        const next = this.selectedKeyFilter === pc.semitone ? null : pc.semitone;
+        this.setSearchKeyFilter(next);
+      });
+      this.el.searchKeyFilters.appendChild(btn);
+    }
+  }
+
+  bindEvents() {
+    // Unlock Web Audio on first user interaction anywhere
+    const unlockOnce = () => {
+      this.synth.unlock();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+
+    // Header navigation & actions
+    this.el.btnLogoSearch.addEventListener('click', () => this.openSearch());
+    this.el.btnTitleSearch.addEventListener('click', () => this.openSearch());
+    this.el.topbarKeyChip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.playCurrentTonicWithPreferredMode();
+    });
+    this.el.topbarKeyChip.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.playCurrentTonicWithPreferredMode();
+      }
+    });
+
+    this.el.btnPrevPage.addEventListener('click', () => this.goToPage(this.currentPageIndex - 1));
+    this.el.btnNextPage.addEventListener('click', () => this.goToPage(this.currentPageIndex + 1));
+    this.el.btnStagePrev.addEventListener('click', () => this.goToPage(this.currentPageIndex - 1));
+    this.el.btnStageNext.addEventListener('click', () => this.goToPage(this.currentPageIndex + 1));
+
+    this.el.btnZoomOut.addEventListener('click', () => this.viewer.zoomOut());
+    this.el.btnZoomReset.addEventListener('click', () => this.viewer.resetZoom());
+    this.el.btnZoomIn.addEventListener('click', () => this.viewer.zoomIn());
+
+    this.el.btnOpenSearch.addEventListener('click', () => this.openSearch());
+    this.el.btnTogglePractice.addEventListener('click', () => this.togglePracticePanel());
+    this.el.btnTogglePiano.addEventListener('click', () => this.togglePianoPopup());
+
+    // Piano Popup events
+    this.el.btnKeyPicker.addEventListener('click', () => {
+      this.isKeyPickerExpanded = !this.isKeyPickerExpanded;
+      if (this.isKeyPickerExpanded && this.detectedKey) {
+        this.pickerMode = this.detectedKey.key.mode;
+      }
+      this.renderKeyPicker();
+    });
+    this.el.btnModeMajor.addEventListener('click', () => {
+      this.pickerMode = MUSICAL_MODES.MAJOR;
+      this.renderKeyPicker();
+    });
+    this.el.btnModeMinor.addEventListener('click', () => {
+      this.pickerMode = MUSICAL_MODES.MINOR;
+      this.renderKeyPicker();
+    });
+    this.el.btnResetKey.addEventListener('click', () => this.resetManualKeyOverride());
+
+    this.el.btnPlayRoot.addEventListener('click', () => this.playCurrentRoot());
+    this.el.btnPlayArp.addEventListener('click', () => this.playCurrentArpeggio());
+    this.el.btnStopSynth.addEventListener('click', () => this.stopAllPlayback());
+    this.el.btnPianoCollapse.addEventListener('click', () => {
+      this.isPianoExpanded = !this.isPianoExpanded;
+      this.renderOverlayVisibility();
+    });
+    this.el.btnPianoClose.addEventListener('click', () => this.setPianoPopupOpen(false));
+
+    this.el.chkAutoplay.addEventListener('change', (e) => {
+      this.prefs.autoPlayOnCarolChange = Boolean(e.target.checked);
+      this.savePrefs();
+    });
+    this.el.btnAutoplayRoot.addEventListener('click', () => {
+      this.prefs.tonicPlaybackMode = 'ROOT_NOTE';
+      this.savePrefs();
+      this.applyPrefsToUi();
+    });
+    this.el.btnAutoplayArp.addEventListener('click', () => {
+      this.prefs.tonicPlaybackMode = 'TONIC_ARPEGGIO';
+      this.savePrefs();
+      this.applyPrefsToUi();
+    });
+    this.el.btnOctDown.addEventListener('click', () => this.shiftOctave(-1));
+    this.el.btnOctUp.addEventListener('click', () => this.shiftOctave(1));
+
+    // Practice Panel events
+    this.el.btnPracticePlay.addEventListener('click', () => {
+      this.cancelAutoPlay();
+      this.synth.cancelSequence();
+      this.practiceEngine.togglePlayPause();
+    });
+    this.el.btnPracticeRestart.addEventListener('click', () => {
+      this.cancelAutoPlay();
+      this.synth.cancelSequence();
+      this.practiceEngine.restart();
+    });
+    this.el.btnPracticeClose.addEventListener('click', () => this.closePracticePanel());
+    this.el.btnPartsAll.addEventListener('click', () => this.practiceEngine.enableAllParts());
+
+    this.el.practiceScrubber.addEventListener('pointerdown', () => { this.isScrubbing = true; });
+    this.el.practiceScrubber.addEventListener('input', (e) => {
+      const pct = Number(e.target.value) / 1000;
+      this.practiceEngine.seekToProgress(pct);
+    });
+    const endScrub = () => { this.isScrubbing = false; };
+    this.el.practiceScrubber.addEventListener('pointerup', endScrub);
+    this.el.practiceScrubber.addEventListener('change', endScrub);
+
+    this.el.btnBpmMinus.addEventListener('click', () => this.practiceEngine.adjustBpm(-5));
+    this.el.btnBpmPlus.addEventListener('click', () => this.practiceEngine.adjustBpm(5));
+    this.el.tempoSlider.addEventListener('input', (e) => {
+      this.practiceEngine.setTempoMultiplier(Number(e.target.value) / 100);
+    });
+    this.el.btnTempoReset.addEventListener('click', () => this.practiceEngine.resetTempo());
+
+    // Floating launchers
+    this.el.fabQuickKey.addEventListener('click', () => this.playCurrentTonicWithPreferredMode());
+    this.el.fabOpenPractice.addEventListener('click', () => this.togglePracticePanel());
+    this.el.fabOpenPiano.addEventListener('click', () => this.setPianoPopupOpen(true));
+
+    // Search Modal events
+    this.el.btnCloseSearch.addEventListener('click', () => this.closeSearch());
+    this.el.searchModal.addEventListener('click', (e) => {
+      if (e.target === this.el.searchModal) this.closeSearch();
+    });
+    this.el.searchInput.addEventListener('input', (e) => {
+      this.searchQuery = e.target.value;
+      this.el.btnClearSearch.classList.toggle('is-hidden', !this.searchQuery);
+      this.renderSearchResults();
+    });
+    this.el.btnClearSearch.addEventListener('click', () => {
+      this.searchQuery = '';
+      this.el.searchInput.value = '';
+      this.el.btnClearSearch.classList.add('is-hidden');
+      this.renderSearchResults();
+      this.el.searchInput.focus();
+    });
+    this.el.btnJumpCover.addEventListener('click', () => {
+      this.closeSearch();
+      this.goToPage(0, { triggerAutoPlay: false });
+    });
+    this.el.btnJumpToc.addEventListener('click', () => {
+      this.closeSearch();
+      this.goToPage(1, { triggerAutoPlay: false });
+    });
+    this.el.inputOpenPdf.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) this.openExternalPdf(file);
+      e.target.value = '';
+    });
+    this.el.btnRestoreBundled.addEventListener('click', () => this.restoreBundledSongbook());
+
+    // Keyboard shortcuts + computer-keyboard piano playing
+    window.addEventListener('keydown', (e) => this.handleGlobalKeyDown(e));
+    window.addEventListener('keyup', (e) => {
+      this.piano.handleComputerKeyUp(e);
+    });
+  }
+
+  applyPrefsToUi() {
+    this.synth.setTimbre(this.prefs.synthTimbre);
+    this.piano.setBaseOctave(this.prefs.baseOctave);
+
+    this.el.chkAutoplay.checked = Boolean(this.prefs.autoPlayOnCarolChange);
+    this.el.btnAutoplayRoot.classList.toggle('is-active', this.prefs.tonicPlaybackMode === 'ROOT_NOTE');
+    this.el.btnAutoplayArp.classList.toggle('is-active', this.prefs.tonicPlaybackMode === 'TONIC_ARPEGGIO');
+    this.el.octaveLabel.textContent = `C${this.prefs.baseOctave}`;
+
+    for (const btn of this.el.timbrePills.querySelectorAll('.timbre-btn')) {
+      btn.classList.toggle('is-active', btn.dataset.timbre === this.prefs.synthTimbre);
+    }
+  }
+
+  async loadBundledData() {
+    try {
+      const [songbookRes, scoresRes] = await Promise.all([
+        fetch('assets/cafecarols_songbook.json'),
+        fetch('assets/cafecarols_scores.json'),
+      ]);
+      if (!songbookRes.ok || !scoresRes.ok) {
+        throw new Error('Failed to load bundled songbook data');
+      }
+
+      const [songbookJson, scoresJson] = await Promise.all([
+        songbookRes.json(),
+        scoresRes.json(),
+      ]);
+
+      this.scoresByCarolId.clear();
+      this.scoresByPage.clear();
+      for (const dto of scoresJson.scores || []) {
+        const score = new CarolScore(dto);
+        this.scoresByCarolId.set(score.carolId, score);
+        for (const pageIdx of score.notesByPage.keys()) {
+          if (!this.scoresByPage.has(pageIdx)) {
+            this.scoresByPage.set(pageIdx, score);
+          }
+        }
+      }
+
+      const carols = (songbookJson.carols || []).map((c) => {
+        const key = createMusicalKey(c.fallbackTonic, c.fallbackMode);
+        const startingPitches = (c.startingPitches || [])
+          .map(parsePitchClass)
+          .filter(Boolean);
+        return {
+          id: `carol_${c.songNumber}`,
+          songNumber: c.songNumber,
+          title: c.title,
+          aliases: c.aliases || [],
+          credit: c.credit || '',
+          startPageIndex: c.startPageIndex,
+          endPageIndex: c.endPageIndex,
+          searchText: c.searchText || '',
+          defaultDetectedKey: {
+            key,
+            sourceLabel: 'Detected Key',
+            startingPitches,
+            isManual: false,
+          },
+          detectedKey: {
+            key,
+            sourceLabel: 'Detected Key',
+            startingPitches,
+            isManual: false,
+          },
+        };
+      });
+
+      this.bundledDoc = {
+        title: songbookJson.title || 'CafeCarols2026.pdf',
+        pageCount: songbookJson.pageCount || 52,
+        isBundledDefault: true,
+        carols,
+      };
+
+      this.doc = this.bundledDoc;
+      this.applyStoredOverridesToDoc();
+      this.viewer.useBundledSongbook(this.doc.pageCount);
+
+      // Optional URL hash deep link (e.g. #p=5)
+      let startPage = 0;
+      const hashMatch = window.location.hash.match(/^#p=(\d+)$/);
+      if (hashMatch) {
+        const p = parseInt(hashMatch[1], 10) - 1;
+        if (p >= 0 && p < this.doc.pageCount) startPage = p;
+      }
+
+      this.renderOverlayVisibility();
+      this.goToPage(startPage, { triggerAutoPlay: false });
+    } catch (err) {
+      console.error(err);
+      this.el.carolTitle.textContent = 'Café Carolers';
+      this.el.pageSubtitle.textContent = 'Serve this folder over HTTP (e.g. python3 -m http.server) to load assets';
+    }
+  }
+
+  applyStoredOverridesToDoc() {
+    if (!this.doc) return;
+    for (const carol of this.doc.carols) {
+      const ov = this.manualKeyOverrides.get(carol.startPageIndex);
+      if (ov) {
+        carol.detectedKey = {
+          key: createMusicalKey(ov.tonicId, ov.modeId),
+          sourceLabel: 'Manual Key',
+          startingPitches: carol.defaultDetectedKey.startingPitches,
+          isManual: true,
+        };
+      } else {
+        carol.detectedKey = carol.defaultDetectedKey;
+      }
+    }
+  }
+
+  findCarolForPage(pageIndex) {
+    if (!this.doc) return null;
+    return this.doc.carols.find(
+      (c) => pageIndex >= c.startPageIndex && pageIndex <= c.endPageIndex
+    ) || null;
+  }
+
+  goToPage(pageIndex, { triggerAutoPlay = true, forceNewCarol = false } = {}) {
+    if (!this.doc) return;
+    const clamped = Math.max(0, Math.min(this.doc.pageCount - 1, pageIndex));
+    this.currentPageIndex = clamped;
+    this.currentCarol = this.findCarolForPage(clamped);
+    this.isKeyPickerExpanded = false;
+
+    // Update URL hash quietly for shareable links
+    try {
+      const nextHash = `#p=${clamped + 1}`;
+      if (window.location.hash !== nextHash) {
+        history.replaceState(null, '', nextHash);
+      }
+    } catch {
+      // ignore
+    }
+
+    // Load corresponding SATB score for Practice Mode (seamless across multi-page carols)
+    const score = this.doc.isBundledDefault && this.currentCarol
+      ? (this.scoresByCarolId.get(this.currentCarol.id) || null)
+      : null;
+    this.practiceEngine.loadScore(score);
+
+    // Render sheet image or PDF page
+    this.viewer.showPage(clamped);
+
+    // Update detected key + auto-play logic
+    if (forceNewCarol) this.lastAnnouncedCarolAnchorPage = null;
+    this.refreshDetectedKey({ triggerAutoPlay });
+    this.renderHeader();
+    this.renderKeyPicker();
+    this.renderOverlayVisibility();
+  }
+
+  refreshDetectedKey({ triggerAutoPlay = true } = {}) {
+    if (!this.doc) return;
+    const page = this.currentPageIndex;
+    const carol = this.currentCarol;
+    const anchor = carol ? carol.startPageIndex : page;
+
+    let detected = null;
+    const ov = this.manualKeyOverrides.get(anchor);
+    if (ov) {
+      detected = {
+        key: createMusicalKey(ov.tonicId, ov.modeId),
+        sourceLabel: 'Manual Key',
+        startingPitches: carol?.defaultDetectedKey?.startingPitches || [],
+        isManual: true,
+      };
+    } else if (carol) {
+      detected = carol.detectedKey;
+    } else if (!this.doc.isBundledDefault) {
+      detected = this.externalPageKeys.get(page) || null;
+    }
+
+    this.detectedKey = detected;
+    this.renderKeyUi();
+
+    const isNewCarol = anchor !== this.lastAnnouncedCarolAnchorPage;
+    if (detected && isNewCarol) {
+      this.lastAnnouncedCarolAnchorPage = anchor;
+      const canAutoPlay = triggerAutoPlay && shouldAutoPlayTonicOnCarolChange({
+        autoPlayOnCarolChange: this.prefs.autoPlayOnCarolChange,
+        isPracticePanelOpen: this.isPracticePanelOpen,
+        isPracticePlaying: this.practiceEngine.state.isPlaying,
+      });
+      if (canAutoPlay) {
+        this.scheduleAutoPlay(detected.key);
+      } else {
+        this.cancelAutoPlay();
+      }
+    } else if (!detected) {
+      this.lastAnnouncedCarolAnchorPage = null;
+      this.cancelAutoPlay();
+    }
+  }
+
+  cancelAutoPlay() {
+    if (this.autoPlayTimer !== null) {
+      clearTimeout(this.autoPlayTimer);
+      this.autoPlayTimer = null;
+    }
+  }
+
+  scheduleAutoPlay(musicalKey) {
+    this.cancelAutoPlay();
+    this.autoPlayTimer = setTimeout(() => {
+      this.autoPlayTimer = null;
+      const allowed = shouldAutoPlayTonicOnCarolChange({
+        autoPlayOnCarolChange: this.prefs.autoPlayOnCarolChange,
+        isPracticePanelOpen: this.isPracticePanelOpen,
+        isPracticePlaying: this.practiceEngine.state.isPlaying,
+      });
+      if (!allowed) return;
+      if (!this.synth.isAudioUnlocked()) return;
+
+      this.synth.playTonic(musicalKey, this.prefs.tonicPlaybackMode, this.prefs.baseOctave);
+      const desc = this.prefs.tonicPlaybackMode === 'ROOT_NOTE'
+        ? `Root (${musicalKey.tonic.displayName}${this.prefs.baseOctave})`
+        : `${musicalKey.displayName} arpeggio`;
+      this.showToast(`Auto-played ${desc}`);
+    }, 280);
+  }
+
+  // --- Tap-to-Play & Hold-to-Jump on Sheet Music ---
+
+  handleNoteTap(pageIndex, nx, ny) {
+    if (!this.doc?.isBundledDefault) return;
+    const score = this.scoresByPage.get(pageIndex);
+    if (!score) return;
+
+    this.synth.unlock();
+    const preferred = this.practiceEngine.state.enabledParts.size
+      ? this.practiceEngine.state.enabledParts
+      : new Set(VOICE_PART_ORDER);
+    const note = score.findNearestNote(pageIndex, nx, ny, 792 / 612, 0.044, preferred);
+    if (!note) return;
+
+    this.synth.playTappedNote(note.midiNote);
+    this.tappedNote = note;
+    this.viewer.setHighlights(this.practiceEngine.state.soundingNotes, this.tappedNote);
+    const tupletHint = note.isTriplet ? ' • triplet' : '';
+    const label = `♪ ${note.part.displayName} • ${midiToLabel(note.midiNote)}${tupletHint}`;
+    this.showToast(label);
+    this.renderPracticeStatusLine();
+
+    if (this.tappedNoteTimer) clearTimeout(this.tappedNoteTimer);
+    this.tappedNoteTimer = setTimeout(() => {
+      if (this.tappedNote?.id === note.id) {
+        this.tappedNote = null;
+        this.viewer.setHighlights(this.practiceEngine.state.soundingNotes, null);
+        this.renderPracticeStatusLine();
+      }
+    }, 880);
+  }
+
+  handleNoteLongPress(pageIndex, nx, ny) {
+    if (!this.doc?.isBundledDefault) return;
+    const score = this.scoresByPage.get(pageIndex);
+    if (!score) return;
+
+    const note = score.findNearestNote(pageIndex, nx, ny);
+    if (!note) return;
+
+    this.synth.unlock();
+    this.cancelAutoPlay();
+    this.synth.cancelSequence();
+
+    this.isPracticePanelOpen = true;
+    this.isPianoPopupOpen = false;
+    this.tappedNote = note;
+    this.practiceEngine.loadScore(score);
+    this.practiceEngine.seekToWrittenBeat(note.startBeat);
+    this.synth.playTappedNote(note.midiNote);
+    this.viewer.setHighlights(this.practiceEngine.state.soundingNotes, note);
+    this.renderOverlayVisibility();
+    this.showToast(`Jumped to ${note.part.displayName} • ${midiToLabel(note.midiNote)}`);
+
+    if (this.tappedNoteTimer) clearTimeout(this.tappedNoteTimer);
+    this.tappedNoteTimer = setTimeout(() => {
+      if (this.tappedNote?.id === note.id) {
+        this.tappedNote = null;
+        this.viewer.setHighlights(this.practiceEngine.state.soundingNotes, null);
+        this.renderPracticeStatusLine();
+      }
+    }, 950);
+  }
+
+  // --- Piano & Tonic Actions ---
+
+  playCurrentRoot() {
+    this.synth.unlock();
+    const key = this.detectedKey?.key || createMusicalKey('C', 'MAJOR');
+    this.synth.playRootNote(tonicMidiNote(key, this.prefs.baseOctave));
+  }
+
+  playCurrentArpeggio() {
+    this.synth.unlock();
+    const key = this.detectedKey?.key || createMusicalKey('C', 'MAJOR');
+    this.synth.playTonicArpeggio(key, this.prefs.baseOctave);
+  }
+
+  playCurrentTonicWithPreferredMode() {
+    this.synth.unlock();
+    const key = this.detectedKey?.key || createMusicalKey('C', 'MAJOR');
+    this.synth.playTonic(key, this.prefs.tonicPlaybackMode, this.prefs.baseOctave);
+  }
+
+  playStartingPitch(pc) {
+    this.synth.unlock();
+    this.synth.playRootNote(toMidiNote(pc, this.prefs.baseOctave));
+  }
+
+  stopAllPlayback() {
+    this.cancelAutoPlay();
+    this.practiceEngine.stopAndReleaseActiveVoices();
+    this.synth.stopAll();
+  }
+
+  shiftOctave(delta) {
+    this.prefs.baseOctave = Math.max(2, Math.min(5, this.prefs.baseOctave + delta));
+    this.savePrefs();
+    this.applyPrefsToUi();
+  }
+
+  selectManualKey(pc, mode) {
+    if (!this.doc) return;
+    const anchor = this.currentCarol ? this.currentCarol.startPageIndex : this.currentPageIndex;
+    this.manualKeyOverrides.set(anchor, { tonicId: pc.id, modeId: mode.id });
+    this.saveOverrides();
+    this.applyStoredOverridesToDoc();
+    this.isKeyPickerExpanded = false;
+    this.refreshDetectedKey({ triggerAutoPlay: false });
+    this.renderKeyPicker();
+    this.playCurrentTonicWithPreferredMode();
+  }
+
+  resetManualKeyOverride() {
+    if (!this.doc) return;
+    const anchor = this.currentCarol ? this.currentCarol.startPageIndex : this.currentPageIndex;
+    this.manualKeyOverrides.delete(anchor);
+    this.saveOverrides();
+    this.applyStoredOverridesToDoc();
+    this.isKeyPickerExpanded = false;
+    this.refreshDetectedKey({ triggerAutoPlay: false });
+    this.renderKeyPicker();
+  }
+
+  // --- Overlay Panel Toggles ---
+
+  togglePracticePanel() {
+    const willOpen = !this.isPracticePanelOpen;
+    if (!willOpen) {
+      this.practiceEngine.pause();
+    } else {
+      this.cancelAutoPlay();
+      this.synth.cancelSequence();
+      this.isPianoPopupOpen = false;
+    }
+    this.isPracticePanelOpen = willOpen;
+    this.renderOverlayVisibility();
+  }
+
+  closePracticePanel() {
+    this.practiceEngine.pause();
+    this.isPracticePanelOpen = false;
+    this.renderOverlayVisibility();
+  }
+
+  togglePianoPopup() {
+    this.setPianoPopupOpen(!this.isPianoPopupOpen);
+  }
+
+  setPianoPopupOpen(open) {
+    if (open) {
+      this.practiceEngine.pause();
+      this.isPracticePanelOpen = false;
+    } else {
+      this.piano.releaseAllPointers();
+    }
+    this.isPianoPopupOpen = open;
+    this.renderOverlayVisibility();
+  }
+
+  // --- Search Modal & External PDF ---
+
+  openSearch() {
+    this.isSearchOpen = true;
+    this.el.searchModal.classList.remove('is-hidden');
+    this.el.searchModalSub.textContent = this.doc
+      ? `${this.doc.title} • ${this.doc.carols.length ? `${this.doc.carols.length} Carols` : `${this.doc.pageCount} Pages`}`
+      : 'Songbook';
+    this.el.btnRestoreBundled.classList.toggle('is-hidden', Boolean(this.doc?.isBundledDefault));
+    this.el.btnJumpCover.classList.toggle('is-hidden', !this.doc?.isBundledDefault);
+    this.el.btnJumpToc.classList.toggle('is-hidden', !this.doc?.isBundledDefault);
+    this.renderSearchResults();
+    setTimeout(() => this.el.searchInput.focus(), 20);
+  }
+
+  closeSearch() {
+    this.isSearchOpen = false;
+    this.el.searchModal.classList.add('is-hidden');
+  }
+
+  setSearchKeyFilter(semitone) {
+    this.selectedKeyFilter = semitone;
+    for (const btn of this.el.searchKeyFilters.querySelectorAll('.key-filter-chip')) {
+      const val = btn.dataset.semitone === '' ? null : Number(btn.dataset.semitone);
+      btn.classList.toggle('is-active', val === semitone);
+    }
+    this.renderSearchResults();
+  }
+
+  async openExternalPdf(file) {
+    this.closeSearch();
+    this.practiceEngine.stopAndReleaseActiveVoices();
+    this.showToast(`Opening ${file.name}…`);
+    try {
+      const meta = await this.viewer.loadExternalPdfFile(file);
+      this.externalPageKeys.clear();
+      this.doc = {
+        title: meta.title,
+        pageCount: meta.pageCount,
+        isBundledDefault: false,
+        carols: Array.from({ length: meta.pageCount }, (_, i) => ({
+          id: `ext_p_${i}`,
+          songNumber: i + 1,
+          title: `${meta.title} — Page ${i + 1}`,
+          aliases: [],
+          credit: '',
+          startPageIndex: i,
+          endPageIndex: i,
+          searchText: '',
+          defaultDetectedKey: null,
+          detectedKey: null,
+        })),
+      };
+      this.lastAnnouncedCarolAnchorPage = null;
+      this.goToPage(0, { triggerAutoPlay: false });
+      this.showToast(`Loaded ${meta.title} (${meta.pageCount} pages)`);
+    } catch (err) {
+      this.showToast(err.message || 'Unable to open PDF file');
+    }
+  }
+
+  restoreBundledSongbook() {
+    if (!this.bundledDoc) return;
+    this.closeSearch();
+    this.doc = this.bundledDoc;
+    this.applyStoredOverridesToDoc();
+    this.viewer.useBundledSongbook(this.doc.pageCount);
+    this.lastAnnouncedCarolAnchorPage = null;
+    this.goToPage(0, { triggerAutoPlay: false });
+    this.showToast('Restored CafeCarols2026.pdf');
+  }
+
+  // --- Rendering Helpers ---
+
+  renderHeader() {
+    if (!this.doc) return;
+    const total = this.doc.pageCount;
+    let title = this.doc.title;
+    if (this.currentCarol) {
+      title = this.currentCarol.title;
+    } else if (this.doc.isBundledDefault && this.currentPageIndex === 0) {
+      title = 'Café Carolers';
+    } else if (this.doc.isBundledDefault && this.currentPageIndex === 1) {
+      title = 'Table of Contents';
+    }
+
+    this.el.carolTitle.textContent = title;
+    const songPrefix = this.currentCarol && this.doc.isBundledDefault ? `#${this.currentCarol.songNumber} • ` : '';
+    this.el.pageSubtitle.textContent = `${songPrefix}p.${this.currentPageIndex + 1}/${total}`;
+
+    const atStart = this.currentPageIndex <= 0;
+    const atEnd = this.currentPageIndex >= total - 1;
+    this.el.btnPrevPage.disabled = atStart;
+    this.el.btnNextPage.disabled = atEnd;
+    this.el.btnStagePrev.disabled = atStart;
+    this.el.btnStageNext.disabled = atEnd;
+  }
+
+  renderKeyUi() {
+    const det = this.detectedKey;
+    const key = det?.key || null;
+
+    // Topbar chip
+    if (key) {
+      this.el.topbarKeyChip.textContent = `♪ ${key.shortName}`;
+      this.el.topbarKeyChip.classList.remove('is-hidden');
+      this.el.fabQuickKeyLabel.textContent = key.displayName;
+      this.el.fabQuickKey.classList.remove('is-hidden');
+    } else {
+      this.el.topbarKeyChip.classList.add('is-hidden');
+      this.el.fabQuickKey.classList.add('is-hidden');
+    }
+
+    // Piano header key pill
+    this.el.pianoKeyName.textContent = key ? key.displayName : 'C Major (Default)';
+    this.el.pianoKeySource.textContent = det ? `${det.sourceLabel} • Tap to change` : 'Tap to choose key';
+    this.piano.setDetectedKey(key);
+
+    // Extra starting / pickup pitches when different from tonic
+    const extraPitches = (det?.startingPitches || []).filter(
+      (pc) => !key || pc.semitone !== key.tonic.semitone
+    );
+    if (extraPitches.length) {
+      this.el.startingPitchesRow.innerHTML = '<span class="pickup-label">Starting pitch:</span>';
+      for (const pc of extraPitches) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pickup-btn';
+        btn.textContent = `♪ ${pc.displayName}`;
+        btn.addEventListener('click', () => this.playStartingPitch(pc));
+        this.el.startingPitchesRow.appendChild(btn);
+      }
+      this.el.startingPitchesRow.classList.remove('is-hidden');
+    } else {
+      this.el.startingPitchesRow.classList.add('is-hidden');
+    }
+  }
+
+  renderKeyPicker() {
+    this.el.keyPickerDrawer.classList.toggle('is-hidden', !this.isKeyPickerExpanded);
+    this.el.btnKeyPicker.setAttribute('aria-expanded', String(this.isKeyPickerExpanded));
+    this.el.btnModeMajor.classList.toggle('is-active', this.pickerMode.id === 'MAJOR');
+    this.el.btnModeMinor.classList.toggle('is-active', this.pickerMode.id === 'MINOR');
+
+    const activeSemi = this.detectedKey?.key?.tonic?.semitone;
+    const activeModeId = this.detectedKey?.key?.mode?.id;
+    for (const btn of this.el.keyPickerGrid.querySelectorAll('.key-option-btn')) {
+      const semi = Number(btn.dataset.semitone);
+      const isSelected = semi === activeSemi && this.pickerMode.id === activeModeId;
+      btn.classList.toggle('is-selected', isSelected);
+      btn.textContent = `${PITCH_CLASSES[semi].displayName}${this.pickerMode.shortSuffix}`;
+    }
+  }
+
+  renderOverlayVisibility() {
+    const showPractice = this.isPracticePanelOpen;
+    const showPiano = this.isPianoPopupOpen && !this.isPracticePanelOpen;
+    const showLaunchers = !showPractice && !showPiano;
+
+    this.el.practicePanel.classList.toggle('is-hidden', !showPractice);
+    this.el.pianoPopup.classList.toggle('is-hidden', !showPiano);
+    this.el.floatingLaunchers.classList.toggle('is-hidden', !showLaunchers);
+
+    this.el.pianoBody.classList.toggle('is-hidden', !this.isPianoExpanded);
+    this.el.iconPianoCollapse.querySelector('path').setAttribute(
+      'd',
+      this.isPianoExpanded ? CHEVRON_DOWN_PATH : CHEVRON_UP_PATH
+    );
+
+    this.el.btnTogglePractice.classList.toggle('toolbar-btn--practice-active', showPractice);
+    this.el.btnTogglePractice.setAttribute('aria-pressed', String(showPractice));
+    this.el.btnTogglePiano.classList.toggle('is-active', showPiano);
+    this.el.btnTogglePiano.setAttribute('aria-pressed', String(showPiano));
+  }
+
+  renderPracticeStatusLine(snap = this.practiceEngine.getSnapshot()) {
+    const hasScore = Boolean(snap.carolId && snap.totalBeats > 0);
+    if (this.tappedNote) {
+      const tupletHint = this.tappedNote.isTriplet ? ' • triplet' : '';
+      this.el.practiceStatusLine.textContent = `♪ ${this.tappedNote.part.displayName} • ${midiToLabel(this.tappedNote.midiNote)}${tupletHint}`;
+      this.el.practiceStatusLine.style.color = this.tappedNote.part.color;
+    } else if (!hasScore) {
+      this.el.practiceStatusLine.textContent = 'Switch to any carol in CafeCarols2026 to practice';
+      this.el.practiceStatusLine.style.color = '';
+    } else {
+      this.el.practiceStatusLine.textContent = snap.hasRepeats
+        ? 'Repeats & endings active • Tap note to hear • Right-click/hold to jump'
+        : 'Tap any note to hear • Right-click or hold note to jump';
+      this.el.practiceStatusLine.style.color = '';
+    }
+  }
+
+  renderPracticeState(snap) {
+    const hasScore = Boolean(snap.carolId && snap.totalBeats > 0);
+
+    // Auto page-turn (forward or backward on multi-page repeats!)
+    if (
+      snap.isPlaying &&
+      snap.activePageIndex !== null &&
+      snap.activePageIndex !== this.currentPageIndex &&
+      this.currentCarol &&
+      snap.activePageIndex >= this.currentCarol.startPageIndex &&
+      snap.activePageIndex <= this.currentCarol.endPageIndex
+    ) {
+      this.currentPageIndex = snap.activePageIndex;
+      this.viewer.showPage(snap.activePageIndex);
+      this.renderHeader();
+    }
+
+    // Update live SATB highlights on sheet music canvas
+    this.viewer.setHighlights(snap.soundingNotes, this.tappedNote);
+
+    this.el.btnPracticePlay.disabled = !hasScore;
+    this.el.btnPracticeRestart.disabled = !hasScore;
+    this.el.practiceControlsBody.classList.toggle('is-hidden', !hasScore);
+
+    this.el.iconPracticePlay.querySelector('path').setAttribute(
+      'd',
+      snap.isPlaying ? PAUSE_ICON_PATH : PLAY_ICON_PATH
+    );
+    this.el.btnPracticePlay.setAttribute(
+      'aria-label',
+      snap.isPlaying ? 'Pause practice playback' : 'Play practice playback'
+    );
+
+    this.el.practiceHeading.textContent = hasScore ? 'Practice Mode' : 'Select a Carol to Practice';
+    if (hasScore && snap.currentSectionLabel) {
+      this.el.practiceSectionBadge.textContent = snap.currentSectionLabel;
+      this.el.practiceSectionBadge.classList.remove('is-hidden');
+    } else {
+      this.el.practiceSectionBadge.classList.add('is-hidden');
+    }
+    this.el.practiceTripletBadge.classList.toggle('is-hidden', !(hasScore && snap.isPlayingTriplet));
+
+    this.renderPracticeStatusLine(snap);
+
+    this.el.practiceTimeReadout.textContent = hasScore
+      ? `${formatTime(snap.elapsedSeconds)} / ${formatTime(snap.totalSeconds)}`
+      : '';
+
+    if (!this.isScrubbing) {
+      this.el.practiceScrubber.value = String(Math.round(snap.progress * 1000));
+    }
+
+    // SATB voice buttons
+    this.el.btnPartsAll.classList.toggle('is-active', snap.allPartsEnabled);
+    for (const btn of this.el.satbToggles.querySelectorAll('.part-pill')) {
+      const code = btn.dataset.part;
+      const available = snap.availableParts.includes(code);
+      btn.disabled = !available;
+      btn.classList.toggle('is-active', available && snap.enabledParts.has(code));
+    }
+
+    // Tempo readout & slider
+    const pct = Math.round(snap.tempoMultiplier * 100);
+    this.el.tempoBpmReadout.textContent = `${snap.effectiveBpm} BPM`;
+    this.el.tempoSlider.value = String(pct);
+    this.el.btnTempoReset.textContent = `${pct}%`;
+  }
+
+  renderSearchResults() {
+    if (!this.doc) return;
+    const results = searchCarols(this.doc.carols, this.searchQuery, this.selectedKeyFilter);
+    this.el.searchResultsList.innerHTML = '';
+
+    if (!results.length) {
+      this.el.searchResultsList.innerHTML = '<div class="search-empty">No matching carols found. Try another title, lyric, key, or song number.</div>';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const res of results) {
+      const carol = res.carol;
+      const isCurrent = this.currentCarol?.id === carol.id;
+      const score = this.scoresByCarolId.get(carol.id);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `search-item${isCurrent ? ' is-current' : ''}`;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(isCurrent));
+
+      const metaParts = [];
+      if (res.matchBadge && res.matchedSnippet) {
+        metaParts.push(`<span class="search-item__badge">${this.escapeHtml(res.matchBadge)}</span>`);
+        metaParts.push(`<span>${this.escapeHtml(res.matchedSnippet)}</span>`);
+      } else if (carol.credit) {
+        metaParts.push(`<span>${this.escapeHtml(carol.credit)}</span>`);
+      }
+      if (score?.hasRepeats) {
+        metaParts.push('<span class="search-item__badge">Repeats</span>');
+      }
+
+      const keyShort = carol.detectedKey?.key?.shortName;
+      btn.innerHTML = `
+        <span class="search-item__num">${carol.songNumber}</span>
+        <span class="search-item__body">
+          <div class="search-item__title">${this.escapeHtml(carol.title)}</div>
+          <div class="search-item__meta">${metaParts.join('')}</div>
+        </span>
+        <span class="search-item__right">
+          ${keyShort ? `<span class="search-item__key">${this.escapeHtml(keyShort)}</span>` : ''}
+          <span class="search-item__page">p.${carol.startPageIndex + 1}</span>
+        </span>
+      `;
+
+      btn.addEventListener('click', () => {
+        this.closeSearch();
+        this.goToPage(carol.startPageIndex, { triggerAutoPlay: true, forceNewCarol: true });
+      });
+      frag.appendChild(btn);
+    }
+
+    this.el.searchResultsList.appendChild(frag);
+  }
+
+  showToast(message) {
+    this.el.toastBannerText.textContent = message;
+    this.el.toastBanner.classList.remove('is-hidden');
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.el.toastBanner.classList.add('is-hidden');
+    }, 2200);
+  }
+
+  handleGlobalKeyDown(e) {
+    const tag = e.target?.tagName;
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable;
+
+    // Cmd/Ctrl+K always opens Search
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (this.isSearchOpen) this.closeSearch();
+      else this.openSearch();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (this.isSearchOpen) {
+        this.closeSearch();
+      } else if (this.isKeyPickerExpanded) {
+        this.isKeyPickerExpanded = false;
+        this.renderKeyPicker();
+      }
+      return;
+    }
+
+    if (isTyping || this.isSearchOpen) return;
+
+    // Computer-keyboard piano playing when Piano Popup is open & expanded!
+    if (this.isPianoPopupOpen && this.isPianoExpanded && !this.isPracticePanelOpen) {
+      if (this.piano.handleComputerKeyDown(e)) {
+        e.preventDefault();
+        return;
+      }
+    }
+
+    switch (e.key) {
+      case 'ArrowLeft':
+      case 'PageUp':
+        e.preventDefault();
+        this.goToPage(this.currentPageIndex - 1);
+        break;
+      case 'ArrowRight':
+      case 'PageDown':
+        e.preventDefault();
+        this.goToPage(this.currentPageIndex + 1);
+        break;
+      case '/':
+        e.preventDefault();
+        this.openSearch();
+        break;
+      case ' ':
+        e.preventDefault();
+        if (this.isPracticePanelOpen) {
+          this.cancelAutoPlay();
+          this.synth.cancelSequence();
+          this.practiceEngine.togglePlayPause();
+        } else {
+          this.playCurrentTonicWithPreferredMode();
+        }
+        break;
+      case 'p':
+      case 'P':
+        e.preventDefault();
+        this.togglePracticePanel();
+        break;
+      case 'k':
+      case 'K':
+        e.preventDefault();
+        this.togglePianoPopup();
+        break;
+      default:
+        break;
+    }
+  }
+
+  escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  registerServiceWorker() {
+    if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  window.__cafeCarolersApp = new CafeCarolersWebApp();
+});

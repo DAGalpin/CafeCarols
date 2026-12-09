@@ -1,0 +1,699 @@
+{
+  "title": "2026 Google Cafe Caroling Songbook",
+  "pdfAssetName": "CafeCarols2026.pdf",
+  "totalPages": 52,
+  "coverPageIndex": 0,
+  "tocPageIndex": 1,
+  "carols": [
+    {
+      "songNumber": 1,
+      "title": "Adeste Fideles (O Come All Ye Faithful)",
+      "aliases": [
+        "O Come All Ye Faithful",
+        "Venite Adoremus"
+      ],
+      "credit": "Traditional Latin Hymn",
+      "startPageIndex": 2,
+      "endPageIndex": 2,
+      "fallbackTonic": "G",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "G"
+      ],
+      "searchText": "Key G-Major"
+    },
+    {
+      "songNumber": 2,
+      "title": "The Angel Gabriel",
+      "aliases": [
+        "Gabriel's Message",
+        "Basque Carol"
+      ],
+      "credit": "Basque Carol, para. Sabine Baring-Gould",
+      "startPageIndex": 3,
+      "endPageIndex": 3,
+      "fallbackTonic": "G",
+      "fallbackMode": "MINOR",
+      "startingPitches": [
+        "Bb"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Key Minor words Basque para Sabine Baring-Gould wings Beth snow his laud and plea seth vored flame thee she said mas morn all thy most Glo seers fore told Name say hea ven came thou shalt bowed her head Christ was born eyes hon God Gabriel's Message harm Edward Stauff low mai den man mag folk through out the world will high gel bri from know bles sed ther gen tle meek hail"
+    },
+    {
+      "songNumber": 3,
+      "title": "Angels We Have Heard on High",
+      "aliases": [
+        "Gloria in Excelsis Deo",
+        "French Carol"
+      ],
+      "credit": "Traditional French Carol",
+      "startPageIndex": 4,
+      "endPageIndex": 4,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Angels Have Heard High Key Major traditional French trans Jams Chadwick alt ranges Gloria arr Edward Shippen Barnes gels Shep herds why this lee see Come Beth hem and the moun tains Say what may dore Glo cel sis o'er plains strains pro long sing joy ous heav nly song new born King ech back their which spire your Christ Lord sweet ing Him whose birth ply dings knee ben ded"
+    },
+    {
+      "songNumber": 4,
+      "title": "Away in a Manger (Mueller Tune)",
+      "aliases": [
+        "Mueller",
+        "James Ramsey Murray"
+      ],
+      "credit": "James Ramsey Murray, harm. Edward L. Stauff",
+      "startPageIndex": 5,
+      "endPageIndex": 5,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Away Manger Key Major tune Mueller James Ramsey Murray harm Edward Stauff words anonymous attr John Thomas McFarland way The cat tle are sus laid down where from lay sky man ger low ing his sweet cry and head makes stars love lit Lord stay crib for bed wakes but thee looked look sleep cra dle till mor ning hay nigh"
+    },
+    {
+      "songNumber": 5,
+      "title": "Boar's Head Carol",
+      "aliases": [
+        "Caput Apri Defero"
+      ],
+      "credit": "Traditional, harm. Edward L. Stauff",
+      "startPageIndex": 6,
+      "endPageIndex": 6,
+      "fallbackTonic": "C",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "C",
+        "G"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Boar's Head Key Major tune traditional harm Edward Stauff words The Our stew ard decked with bays rar est dish hon and mer gay gar land ser ved put pri hath pro con red dens lau pray you mas ters thus this day shall tis nen hand bear der stand ded rose all which Queen bliss quot let can des tri"
+    },
+    {
+      "songNumber": 6,
+      "title": "Carol of the Bells",
+      "aliases": [
+        "Shchedryk",
+        "Hark How the Bells"
+      ],
+      "credit": "M. Leontovich, Lyrics Peter J. Wilhousky",
+      "startPageIndex": 7,
+      "endPageIndex": 8,
+      "fallbackTonic": "G",
+      "fallbackMode": "MINOR",
+      "startingPitches": [
+        "Bb"
+      ],
+      "searchText": "Carol the Bells Lyrics Peter Wilhousky Soprano Alto Hark how sweet sil ver all seem say Music LEONTOVICH throw cares way Christ mas here bring good cheer young and old Ding dong meek bold that their song with joy ful ring rol ing One seems hear words from v'ry where air they pound rai sing sound o'er hill dale vry while peo ple tell tale Gay tones songs che Mer send out end tone home Boam"
+    },
+    {
+      "songNumber": 8,
+      "title": "Chiron Beta Prime",
+      "aliases": [
+        "Jonathan Coulton",
+        "Robots"
+      ],
+      "credit": "Jonathan Coulton",
+      "startPageIndex": 9,
+      "endPageIndex": 10,
+      "fallbackTonic": "A",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "A"
+      ],
+      "searchText": "Chiron Beta Prime Key Major Soprano Alto Tenor Rum pum Bow Jing You may call had some trou ble last Whowatch ver with glow ing red year eyes soon real home come and vis sons Claus bout buh we're lowed talk cra for the der ant tal San That's all fam news that meanwe're lit day cheer one tries hol know it's most Christ rocks out side air oid good has n't mined our Not ev' bod y's but Bah"
+    },
+    {
+      "songNumber": 10,
+      "title": "The Christmas Song (Chestnuts Roasting on an Open Fire)",
+      "aliases": [
+        "Chestnuts Roasting",
+        "Mel Torme"
+      ],
+      "credit": "Arr. Kevin Shen & Dan Galpin",
+      "startPageIndex": 11,
+      "endPageIndex": 12,
+      "fallbackTonic": "C",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "C"
+      ],
+      "searchText": "The Christmas Song Chestnuts Roasting Open Fire Key Major Arranged Kevin Shen and Dan Galpin Freely Soprano Alto Chest nuts roast ing pen knows tur andsome mis tle toe Tenor Bass Robert Wells Mel Torm Jack Frost nip ping your nose help make sea son bright Yule tide rols sung choir tots with their eyes all folks dressed win ter clothes Ev' glow will hard sleep night They know that San ta's his way ther's child spy fer this sim"
+    },
+    {
+      "songNumber": 12,
+      "title": "Coventry Carol",
+      "aliases": [
+        "Lully Lulla",
+        "15th Century"
+      ],
+      "credit": "15th Century English Carol",
+      "startPageIndex": 13,
+      "endPageIndex": 13,
+      "fallbackTonic": "G",
+      "fallbackMode": "MINOR",
+      "startingPitches": [
+        "G"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Coventry Key minor century harm Martin Fallas Shaw Lul lay sis ters Her the That woe too king poor young ling men might thy par ting thou lit tle how may his child rag ing for thee nei- ther whom say own nor day this pre serve char- ged hath And morn sing sight all chil dren slay"
+    },
+    {
+      "songNumber": 13,
+      "title": "Deck the Hall",
+      "aliases": [
+        "Deck the Halls",
+        "Fa La La"
+      ],
+      "credit": "Traditional Welsh / English",
+      "startPageIndex": 14,
+      "endPageIndex": 14,
+      "fallbackTonic": "Eb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Eb"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Deck the Hall Key Major words traditional English ranges See Fast Tis Strike Hail tune Nos Galan Welsh with blaz ing way jol join chor lads and las ses cient Troll tell While Heed less Yule tide car treas ure wind weath par gay mer meas geth all sea son harp new now our Don Fol low joy ous Sing boughs hol fore old year pas"
+    },
+    {
+      "songNumber": 14,
+      "title": "Ding Dong! Merrily on High",
+      "aliases": [
+        "French Carol",
+        "Gloria Hosanna"
+      ],
+      "credit": "Traditional French Carol",
+      "startPageIndex": 15,
+      "endPageIndex": 15,
+      "fallbackTonic": "Bb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Bb"
+      ],
+      "searchText": ""
+    },
+    {
+      "songNumber": 15,
+      "title": "The First Nowell",
+      "aliases": [
+        "The First Noel",
+        "Noel"
+      ],
+      "credit": "Traditional English, harm. John Stainer",
+      "startPageIndex": 16,
+      "endPageIndex": 16,
+      "fallbackTonic": "D",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "D",
+        "F#"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music The First Nowell Key major traditional English cent harm John Stainer alt They And This Then Now look drew star tered shep herds fields yond east from coun came hem took sheep light tent stay right sence their lay them far try its rest knee seek there where for fered ell Born King keep- ing great gave stop pre His earth was did both cer tain poor men wise Beth rev ent that"
+    },
+    {
+      "songNumber": 16,
+      "title": "Feliz Navidad",
+      "aliases": [
+        "Prospero Ano",
+        "Jose Feliciano"
+      ],
+      "credit": "José Feliciano, arr. Kevin Shen",
+      "startPageIndex": 17,
+      "endPageIndex": 18,
+      "fallbackTonic": "Bb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Bb"
+      ],
+      "searchText": "Feliz Navidad For SATB voices cappella Soprano Alto Tenor Bass Latin groove Words and music Jos Feliciano Arranged Kevin Shen liz dad spe vi- wan wish you mer Christ mas heart masfrom the bot tom"
+    },
+    {
+      "songNumber": 18,
+      "title": "Gloucestershire Wassail",
+      "aliases": [
+        "Wassail",
+        "Traditional"
+      ],
+      "credit": "Traditional English",
+      "startPageIndex": 19,
+      "endPageIndex": 19,
+      "fallbackTonic": "G",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "D"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Gloucestershire Wassail Key major words traditional tune harm Edward Stauff brown beef pie corn Year ale rest lock Our But Who ranges Was Here's And Come Then sail all here Cher health the Broad May Fill pail Col ler maid white mas ter soul door good hap heav slip'd New ple e'er did pray you draw bowl pulled back piece Christ crop cask tree see near small pin With For jol devil let"
+    },
+    {
+      "songNumber": 19,
+      "title": "God Rest Ye Merry, Gentlemen",
+      "aliases": [
+        "Tidings of Comfort and Joy"
+      ],
+      "credit": "Traditional English",
+      "startPageIndex": 20,
+      "endPageIndex": 20,
+      "fallbackTonic": "D",
+      "fallbackMode": "MINOR",
+      "startingPitches": [
+        "D"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music God Rest Merry Gentlemen Key minor words traditional English ranges tunr harm Charles Douglass mem ber Christ our cer tain day born with true love and tan's power when the hem was Him from trust mas doth com fort joy gen tle men let ther gel prais ses all how This save that Beth those who tide dings noth ing you dis may came bles sed fright place same pure vir gin bright"
+    },
+    {
+      "songNumber": 20,
+      "title": "Good King Wenceslas",
+      "aliases": [
+        "Tempus Adest Floridum"
+      ],
+      "credit": "Tempus Adest Floridum, 1582",
+      "startPageIndex": 21,
+      "endPageIndex": 21,
+      "fallbackTonic": "G",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "G"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Good King Wenceslas Key Major tune Tempus Adest Floridum harm Edward Stauff words Neale ranges All when the yon der thou and Fails Heat was Bright Sire Page Mark There fore snow lay pea sant will heart shone lives mon arch foot steps Chris tian poor man right gainst through rude wind's shalt find who now Wen ces las looked out stand ther Bring flesh wine dark night trod his mas ter's crisp"
+    },
+    {
+      "songNumber": 21,
+      "title": "Hark! The Herald Angels Sing",
+      "aliases": [
+        "Mendelssohn",
+        "Glory to the Newborn King"
+      ],
+      "credit": "Felix Mendelssohn, adapt. W. H. Cummings",
+      "startPageIndex": 22,
+      "endPageIndex": 22,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Hark The Herald Angels Sing Key Major Mendelssohn Felix adapt William Cummings words Charles Wesley ranges join tri umph hail th'in car nate born that man Beth hem sec ond birth skies more may die her ald gels host pro- claim men dwell sons earth Glo peace and Late time Light life Joy ful all Veiled flesh Mild lays his with th'an gel pleased raise rec ciled Vir gin's womb wings God sin"
+    },
+    {
+      "songNumber": 22,
+      "title": "Here We Come A-Wassailing",
+      "aliases": [
+        "Wassail Song",
+        "Love and Joy"
+      ],
+      "credit": "Traditional English",
+      "startPageIndex": 23,
+      "endPageIndex": 23,
+      "fallbackTonic": "D",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "D"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Here Come A-Wassailing Key Major words traditional English tune harm Edward Stauff But Pray send you wan are neigh bors' chil think poor want some small your seen Love and joy fore mire was sail ing not dai gers beg mas ter good mis tress lit tle Made have purse green door fire skin Hap New Year God d'ring dren Whom Who change mong the leaves That from side sit ratch leath wassail"
+    },
+    {
+      "songNumber": 23,
+      "title": "The Holly and the Ivy",
+      "aliases": [
+        "Rising of the Sun"
+      ],
+      "credit": "Traditional English",
+      "startPageIndex": 24,
+      "endPageIndex": 24,
+      "fallbackTonic": "G",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "G"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music The Holly and Ivy Key Major words traditional English hol bears all Mar trees bore ris ing sun play- mer blos som ber pri ckle bark When they are both full white lil red sharp bit ter grown flow'r blood thorn gall crown iour good morn run ning deer gan Sweet sing- choir our dear Sav poor sin ners Christ mas Day deem wood sus For that harm Edward Stauff"
+    },
+    {
+      "songNumber": 24,
+      "title": "I Heard the Bells on Christmas Day",
+      "aliases": [
+        "Longfellow",
+        "Calkin",
+        "Peace on Earth"
+      ],
+      "credit": "Henry W. Longfellow / J. Baptiste Calkin",
+      "startPageIndex": 25,
+      "endPageIndex": 25,
+      "fallbackTonic": "Eb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Eb"
+      ],
+      "searchText": ""
+    },
+    {
+      "songNumber": 25,
+      "title": "I'll Be Home for Christmas",
+      "aliases": [
+        "If Only in My Dreams",
+        "Dan Galpin"
+      ],
+      "credit": "Arr. Dan Galpin",
+      "startPageIndex": 26,
+      "endPageIndex": 26,
+      "fallbackTonic": "Bb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Bb"
+      ],
+      "searchText": "I'll Home For Christmas Key Major Arr Dan Galpin and will have snow Christ Please dreams mas Eve Swung moderately slow mis tle toe rit You pre sents Where Kim Gannon Walter Kent can count the love light tree gleams"
+    },
+    {
+      "songNumber": 26,
+      "title": "In Dulci Jubilo",
+      "aliases": [
+        "Good Christian Men Rejoice",
+        "Pearsall"
+      ],
+      "credit": "14th Century German, arr. R. L. de Pearsall",
+      "startPageIndex": 27,
+      "endPageIndex": 27,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F"
+      ],
+      "searchText": "Dulci Jubilo century German carol Our Hear Deep There like pray Thou Tra dul tris sunt par cha gau tas heart's are joy were gels cli seech stain sing hast the pha that bright let for bells star shi reach gain ring post neth Thee ing Per Coe hom sore place nos prae puer cri can prin show gre glo age but ceps rum gis heart arr Robert Lucas Pearsall And"
+    },
+    {
+      "songNumber": 27,
+      "title": "In the Bleak Midwinter (Holst)",
+      "aliases": [
+        "Cranham",
+        "Christina Rossetti",
+        "Holst"
+      ],
+      "credit": "Gustav Holst / Christina Rossetti",
+      "startPageIndex": 28,
+      "endPageIndex": 28,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music the Bleak Midwinter Key Major Cranham Gustav Holst words Christina Rosetti God Lord wor what shipped can snow win ter wise man mid like comes when throng would bring long with give sus ficed bliss part stone reign air lamb sta ble place suf her mai den migh ved him fros wind made moan nor earth tain may have thered there poor ron flee way phim shep herd shall and had fal len"
+    },
+    {
+      "songNumber": 28,
+      "title": "It Came Upon the Midnight Clear (Willis)",
+      "aliases": [
+        "Edmund H. Sears",
+        "Richard S. Willis"
+      ],
+      "credit": "Richard S. Willis / Edmund H. Sears",
+      "startPageIndex": 29,
+      "endPageIndex": 29,
+      "fallbackTonic": "Bb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Bb"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Came Upon the Midnight Clear words Edmund Sears Richard Willis Key Major mid night that glo rious song old furled Still through clo ven skies they come with peace ful wings be- neath life's crush ing load whose forms are ben ding low And days For hast ning pro phet bards fore told gels bend their heav long toil good ver sol world o'er side rest whole near sic climb cir cling earth"
+    },
+    {
+      "songNumber": 29,
+      "title": "Jingle Bells (Original 1850 Version)",
+      "aliases": [
+        "One Horse Open Sleigh",
+        "1850"
+      ],
+      "credit": "James Pierpont (1850 Original)",
+      "startPageIndex": 30,
+      "endPageIndex": 30,
+      "fallbackTonic": "G",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "G"
+      ],
+      "searchText": "Jingle Bells One Horse Open Sleigh Original Version Key Major Dashing through the snow day two Now ground white bob tail ring was lean and lank gent rid ing get bobtailed bay pen thought I'd take ride must tell sto while you're young Mak spir its bright Mis for tune seemed his lot speed Jin gle Words Music JAMES PIERPONT all way O'er elds soon Miss Fan went out girls night Laughing seat side back fell sing thissleigh song Just"
+    },
+    {
+      "songNumber": 30,
+      "title": "Jingle Bells (Modern Version)",
+      "aliases": [
+        "Dashing Through the Snow",
+        "Pierpont"
+      ],
+      "credit": "James Pierpont (Modern)",
+      "startPageIndex": 31,
+      "endPageIndex": 32,
+      "fallbackTonic": "G",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "G"
+      ],
+      "searchText": "Jingle Bells Words and Music JAMES PIERPONT Key Major Dash Day Now O'er soon Take horse get fun got hitch ing through the two ground Miss was him fields Fan girls bob lean nie tail snow white Bright night ring lank nag ride drift pen sing bank sleigh Laugh seat Mak for Mis one thought I'd this tune while your all spir crack you'll young its his song sot lead Just lot speed way side What Then Jin gle"
+    },
+    {
+      "songNumber": 32,
+      "title": "Joy to the World",
+      "aliases": [
+        "Isaac Watts",
+        "Handel",
+        "Antioch"
+      ],
+      "credit": "Isaac Watts / Lowell Mason",
+      "startPageIndex": 33,
+      "endPageIndex": 33,
+      "fallbackTonic": "D",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "D"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Joy the World Key Major words Isaac Watts alt fields glo and ries Him eous heav'n ture peat sound ing won ders His sing love hea ven room plains ness ceive her King their songs ploy tions prove earth men makes pre pare rocks hills right heart floods Let come reigns grace Lord Sav iour truth with while rules ranges tune Antioch George Frederick Handel adapt arr Lowell Mason"
+    },
+    {
+      "songNumber": 33,
+      "title": "Light One Candle",
+      "aliases": [
+        "Hanukkah",
+        "Chanukah",
+        "Maccabee",
+        "Yarrow"
+      ],
+      "credit": "Peter Yarrow",
+      "startPageIndex": 34,
+      "endPageIndex": 34,
+      "fallbackTonic": "Ab",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Ab"
+      ],
+      "searchText": "Light One Candle Women Peter Yarrow can dle for the Mac bee chil dren with thanks that their strength need nev come Men pain they dured when right ist was learnedso long those whoare suf fring ter ble sac all lieve jus tice andfree dom mand ger not tear part peace mak er's time hand song our hearts out don't let did n't die ourown foe nied And But wis know geth it's las ted man years shine through love"
+    },
+    {
+      "songNumber": 34,
+      "title": "Let it Snow!",
+      "aliases": [
+        "Weather Outside is Frightful",
+        "Styne"
+      ],
+      "credit": "Sammy Cahn & Jule Styne, arr. Kevin Shen",
+      "startPageIndex": 35,
+      "endPageIndex": 36,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F",
+        "C"
+      ],
+      "searchText": "Let Snow For SATB voices Sammy Cahn Swing the light ful pop pin' And When you real hold tight ping But I've brought some corn nal kiss good night since we've place lights are turned way down low wea ther out side fright does n't show signs stop Jule Styne Arr Kevin Shen How I'll hate All home ing storm warm slow dear we're still bye long love"
+    },
+    {
+      "songNumber": 36,
+      "title": "Lo, How a Rose E'er Blooming",
+      "aliases": [
+        "Es ist ein Ros entsprungen",
+        "Praetorius"
+      ],
+      "credit": "Harm. Michael Praetorius, 1609",
+      "startPageIndex": 37,
+      "endPageIndex": 37,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F"
+      ],
+      "searchText": "How Rose E'er Blooming harmonized Michael Praetorius Key Major Jes se's lin eage pels with glor rious bright right God bloom iah twas fore told Flower whose fra grance ten This com hold splen she From ing dor men Vir dark the gin ness mid cold bore sin and death ist ein Ros entsprungen Aus einer Wurzel zart Wie uns die Alten sungen Von Jesse kam Art Und hat mlein bracht Mitten kalten Winter Wohl der halben Nacht sweet win"
+    },
+    {
+      "songNumber": 37,
+      "title": "Ma'oz Tzur",
+      "aliases": [
+        "Maoz Tzur",
+        "Rock of Ages",
+        "Hanukkah",
+        "Chanukah"
+      ],
+      "credit": "14th Century, German Ashkenazic Melody",
+      "startPageIndex": 38,
+      "endPageIndex": 38,
+      "fallbackTonic": "Eb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Eb"
+      ],
+      "searchText": "Ma'oz Tzur Mordecai Century lah tee tah nim Ahz Khayl Kaytz Rohv B'nay ehg mohr pah roh bah vehl nahv vee nah beh veh zeh yeh shir khol roo kin may l'hkah sha bay kee kah yah gohn koh teh v'gahmsham loh gah gee ben h'meh dah a'zai bee khash mah v'sham toh neh zah shee bood mahl khoos vah deh rim nish tim kohl ha'sh e'mah ohz tzoor shoo Rah oht sah nahf D'veer kohd sho heh nee K'roht"
+    },
+    {
+      "songNumber": 38,
+      "title": "A Merry Little Christmas",
+      "aliases": [
+        "Have Yourself a Merry Little Christmas"
+      ],
+      "credit": "Hugh Martin & Ralph Blane",
+      "startPageIndex": 39,
+      "endPageIndex": 40,
+      "fallbackTonic": "C",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "C"
+      ],
+      "searchText": "Merry Little Christmas Key C-Major Hugh Martin and Ralph Blaine Have your self out trou bles will miles Let heart light sight mer lit tle Christ mas tleChrist way Make the Yule tide gay From now our Here are old days hap gold dear gath near low once more yore Through years all geth Hang shin ing star high est Faith ful friends who fates bough"
+    },
+    {
+      "songNumber": 40,
+      "title": "O Little Town of Bethlehem (Redner)",
+      "aliases": [
+        "St. Louis",
+        "Lewis H. Redner",
+        "Brooks"
+      ],
+      "credit": "Lewis H. Redner / Phillips Brooks",
+      "startPageIndex": 41,
+      "endPageIndex": 41,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Key Major words Phillips Brooks Louis Lewis Redner ranges Little Town Bethlehem For How bove thy deep and mor tals sleep the God parts out our sin hopes prais meek souls come dark streets stars hear His Christ mas fears all sing will ceive bide lent watch bles sings born years are King him still with met peace dear Lord light birth tell yet shi neth last ing geth pro claim com but"
+    },
+    {
+      "songNumber": 41,
+      "title": "O Little Town of Bethlehem (Vaughan Williams)",
+      "aliases": [
+        "Forest Green",
+        "Vaughan Williams"
+      ],
+      "credit": "Ralph Vaughan Williams / Phillips Brooks",
+      "startPageIndex": 42,
+      "endPageIndex": 42,
+      "fallbackTonic": "F",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "F",
+        "C"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music Key Major Little Town Bethlehem words Phillips Brooks streets His stands thy dark mor ning stars ear may hear char hopes and fears prai ses sing meek souls will night wakes the sleep keep their hearts Thee Son neth pro ing but years are King still breaks met peace dear Christ mas Light birth sin Where door men ters comes once Yet love heav’n mild las ting claim this world faith holds wide"
+    },
+    {
+      "songNumber": 42,
+      "title": "O Holy Night",
+      "aliases": [
+        "Oh Holy Night",
+        "Cantique de Noel",
+        "Adam"
+      ],
+      "credit": "Adolphe Adam / Placide Cappeau",
+      "startPageIndex": 43,
+      "endPageIndex": 43,
+      "fallbackTonic": "C",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "C"
+      ],
+      "searchText": "Key Major Placide Cappeau John Sullivan Dwight English Night the stars are bright shi sin and ror pin world ing till pear'd soul felt its worth Long lay your knees Fall when Christ was vine voi ces Adolphe Adam Arranged Dan Galpin ning our Dear Sav ior's birth wea joi for yon der breaks new glo rious morn Holy thrill hope gel hear born"
+    },
+    {
+      "songNumber": 43,
+      "title": "Silent Night",
+      "aliases": [
+        "Stille Nacht",
+        "Gruber",
+        "Mohr"
+      ],
+      "credit": "Franz Gruber / Joseph Mohr",
+      "startPageIndex": 44,
+      "endPageIndex": 44,
+      "fallbackTonic": "C",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "C"
+      ],
+      "searchText": "Silent Night Key Major Joseph Mohr Stil Schlaf Sleep Christ the sus lent Nur das trau vir Round yon Glo ries stream diant beams himm heav Sav Lord hoch gin from iour nacht Hei moth thy Paar and child far face scher Stille heilige Gottes Sohn wie lacht Lieb' aus deinem ttlichen Mund uns schl die rettende Stund' deiner Geburt Ruh peace born birth All Shep Son ein love's Hol der Knab fant sing hosts Heav'n With dawn les calm"
+    },
+    {
+      "songNumber": 44,
+      "title": "We Wish You a Merry Christmas",
+      "aliases": [
+        "Good Tidings",
+        "Figgy Pudding"
+      ],
+      "credit": "Traditional English, harm. Edward L. Stauff",
+      "startPageIndex": 45,
+      "endPageIndex": 45,
+      "fallbackTonic": "G",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "G",
+        "D"
+      ],
+      "searchText": "Wish You Merry Christmas traditional English harm Edward Stau Key Major bring won't mer some til mas ding Christ pud get and your kin hap cup new good out rit Final verse only tid ings year cheer here"
+    },
+    {
+      "songNumber": 45,
+      "title": "What Child is This",
+      "aliases": [
+        "Greensleeves",
+        "William C. Dix"
+      ],
+      "credit": "Greensleeves / William C. Dix",
+      "startPageIndex": 46,
+      "endPageIndex": 46,
+      "fallbackTonic": "E",
+      "fallbackMode": "MINOR",
+      "startingPitches": [
+        "E"
+      ],
+      "searchText": "ChristmasCarolMusic org free Christmas carol sheet music What Child This Key Minor William Dix tune Greensleeves traditional English ranges who laid rest ry's lap lies such mean tate where and ass bring Him cense gold myrrh come peas ant king Why with thems sweet for here sin ners sal tion brings gels greet Chris tian fear kings haste laud the are keep ing plead throne shep herds guard sleep Whom feed Good own watch lent Word lov hearts while let"
+    },
+    {
+      "songNumber": 46,
+      "title": "White Christmas",
+      "aliases": [
+        "Dreaming of a White Christmas",
+        "Berlin"
+      ],
+      "credit": "Irving Berlin",
+      "startPageIndex": 47,
+      "endPageIndex": 48,
+      "fallbackTonic": "C",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "C"
+      ],
+      "searchText": "White Christmas Words and music Irving Berlin Key Major Freely dream ing tree tops I'm glis ten mer Christ mas chil dren lis bright Just like the ones used hear know Wherethe sleigh bells snow With ev' mascard may all your write days"
+    },
+    {
+      "songNumber": 48,
+      "title": "Winter Wonderland",
+      "aliases": [
+        "Sleigh Bells Ring",
+        "Walking in a Winter"
+      ],
+      "credit": "Felix Bernard & Richard B. Smith",
+      "startPageIndex": 49,
+      "endPageIndex": 50,
+      "fallbackTonic": "Eb",
+      "fallbackMode": "MAJOR",
+      "startingPitches": [
+        "Eb"
+      ],
+      "searchText": "Winter Wonderland Key Major Lyrics Richard Smith Soprano Alto ring way Tenor Bass Music Felix Bernard Arranged Kevin Shen and Dan Galpin land areyou list' nin' the blue bird beau ful sight sings love song Moderately with swing feel Sleigh bells we're hap night long lane Here stay Walk snow glist new in' win ter won der der- themea dow can build man Gonea- pre tend that Par son he's cir cus Brown clown He'll say Are you mar ried"
+    }
+  ]
+}

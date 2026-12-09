@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Café Carolers — Interactive Songbook, Pitch Synth &amp; Practice Mode</title>
+  <meta
+    name="description"
+    content="Google Café Carolers offline-ready web songbook with CafeCarols2026.pdf sheet music, automatic key detection, finger-played polyphonic piano synthesizer, and 4-part SATB Practice Mode with repeats and multiple endings."
+  />
+  <meta name="theme-color" content="#16291C" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="apple-touch-icon" href="assets/logo-192.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Top Header Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar__left">
+        <button
+          id="btn-logo-search"
+          class="brand-emblem"
+          type="button"
+          title="Open Songbook Search (/)"
+          aria-label="Open Café Carolers Songbook Search"
+        >
+          <img src="assets/logo.png" alt="Café Carolers Emblem" width="40" height="40" />
+        </button>
+
+        <button
+          id="btn-title-search"
+          class="title-block"
+          type="button"
+          title="Click to browse or search carols"
+        >
+          <h1 id="carol-title" class="title-block__heading">Café Carolers</h1>
+          <div class="title-block__meta">
+            <span id="page-subtitle" class="title-block__subtitle">Loading songbook…</span>
+            <span
+              id="topbar-key-chip"
+              class="key-chip is-hidden"
+              role="button"
+              tabindex="0"
+              title="Play detected tonic pitch"
+            ></span>
+          </div>
+        </button>
+      </div>
+
+      <nav class="topbar__controls" aria-label="Songbook controls">
+        <div class="page-stepper" role="group" aria-label="Page navigation">
+          <button id="btn-prev-page" class="icon-btn" type="button" title="Previous page (←)" aria-label="Previous page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+          </button>
+          <button id="btn-next-page" class="icon-btn" type="button" title="Next page (→)" aria-label="Next page">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="zoom-stepper" role="group" aria-label="Zoom controls">
+          <button id="btn-zoom-out" class="icon-btn icon-btn--compact" type="button" title="Zoom out" aria-label="Zoom out">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13H5v-2h14v2z"/></svg>
+          </button>
+          <button id="btn-zoom-reset" class="zoom-readout" type="button" title="Reset zoom to 100%">100%</button>
+          <button id="btn-zoom-in" class="icon-btn icon-btn--compact" type="button" title="Zoom in" aria-label="Zoom in">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          </button>
+        </div>
+
+        <button id="btn-open-search" class="toolbar-btn" type="button" title="Search carols (/ or Ctrl+K)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <span class="toolbar-btn__label">Search</span>
+        </button>
+
+        <button id="btn-toggle-practice" class="toolbar-btn" type="button" title="Toggle Practice Mode (P)" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <span class="toolbar-btn__label">Practice</span>
+        </button>
+
+        <button id="btn-toggle-piano" class="toolbar-btn toolbar-btn--accent" type="button" title="Toggle Pitch &amp; Piano Popup (K)" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 11.5h.25V19h-4.5v-4.5H10c.55 0 1-.45 1-1V5h2v8.5c0 .55.45 1 1 1zM5 5h2v8.5c0 .55.45 1 1 1h.25V19H5V5zm14 14h-3.25v-4.5H16c.55 0 1-.45 1-1V5h2v14z"/></svg>
+          <span class="toolbar-btn__label">Piano</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Sheet Music Stage -->
+    <main id="sheet-stage" class="sheet-stage" aria-label="Sheet music viewer">
+      <!-- Desktop Side Page-Turn Chevrons -->
+      <button id="btn-stage-prev" class="stage-chevron stage-chevron--left" type="button" aria-label="Previous page" title="Previous page (←)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+      </button>
+      <button id="btn-stage-next" class="stage-chevron stage-chevron--right" type="button" aria-label="Next page" title="Next page (→)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg>
+      </button>
+
+      <!-- Transient Status / Note Feedback Pill -->
+      <div id="toast-banner" class="toast-banner is-hidden" role="status" aria-live="polite">
+        <span class="toast-banner__dot" aria-hidden="true"></span>
+        <span id="toast-banner-text"></span>
+      </div>
+
+      <!-- Coordinate-locked Sheet Page + SATB Note Highlight Canvas -->
+      <div id="sheet-page-frame" class="sheet-page-frame">
+        <img id="sheet-page-img" class="sheet-page-img" src="assets/pages/page-01.png" alt="Cafe Carols 2026 Cover" draggable="false" />
+        <canvas id="sheet-pdf-canvas" class="sheet-pdf-canvas is-hidden"></canvas>
+        <canvas id="sheet-highlight-canvas" class="sheet-highlight-canvas" aria-hidden="true"></canvas>
+        <div id="sheet-loading-indicator" class="sheet-loading is-hidden" aria-label="Loading page">
+          <div class="spinner"></div>
+        </div>
+      </div>
+
+      <!-- Floating Pitch & Finger-Played Piano Popup OVER the Sheet Music -->
+      <section id="piano-popup" class="floating-panel piano-popup" aria-label="Pitch and finger-played piano popup">
+        <div class="piano-header">
+          <button id="btn-key-picker" class="key-pill" type="button" aria-expanded="false" title="Click to override detected key">
+            <span class="key-pill__dot" aria-hidden="true"></span>
+            <span class="key-pill__text">
+              <strong id="piano-key-name">C Major</strong>
+              <small id="piano-key-source">Default • Tap to change</small>
+            </span>
+          </button>
+
+          <div class="piano-header__actions">
+            <button id="btn-play-root" class="action-btn action-btn--pine" type="button" title="Play tonic root note">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+              <span>Root</span>
+            </button>
+            <button id="btn-play-arp" class="action-btn action-btn--crimson" type="button" title="Play arpeggiated tonic chord (1-3-5-8)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h4v4H3v-4zm6-5h4v9H9v-9zm6-6h4v15h-4V6z"/></svg>
+              <span>Arp</span>
+            </button>
+            <button id="btn-stop-synth" class="icon-btn is-hidden" type="button" title="Stop playback" aria-label="Stop playback">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>
+            </button>
+            <button id="btn-piano-collapse" class="icon-btn" type="button" title="Collapse or expand keyboard" aria-label="Collapse or expand keyboard">
+              <svg id="icon-piano-collapse" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+            </button>
+            <button id="btn-piano-close" class="icon-btn" type="button" title="Hide piano popup" aria-label="Hide piano popup">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Optional Pickup / Starting Pitch Bar -->
+        <div id="starting-pitches-row" class="starting-pitches-row is-hidden"></div>
+
+        <!-- Inline Manual Key Override Drawer -->
+        <div id="key-picker-drawer" class="key-picker-drawer is-hidden">
+          <div class="key-picker-drawer__top">
+            <span class="drawer-caption">Override Key for Current Carol</span>
+            <div class="segmented-mini" role="group" aria-label="Mode">
+              <button id="btn-mode-major" class="seg-btn is-active" type="button">Major</button>
+              <button id="btn-mode-minor" class="seg-btn" type="button">Minor</button>
+            </div>
+            <button id="btn-reset-key" class="link-btn" type="button">Reset Auto</button>
+          </div>
+          <div id="key-picker-grid" class="key-picker-grid"></div>
+        </div>
+
+        <!-- Expandable Synth Controls & Finger-Played Piano Keyboard -->
+        <div id="piano-body" class="piano-body">
+          <div class="synth-controls-row">
+            <label class="autoplay-toggle" title="Automatically play tonic root or arpeggio when switching to a new carol">
+              <input id="chk-autoplay" type="checkbox" checked />
+              <span>Auto-Play</span>
+            </label>
+
+            <div class="segmented-mini" role="group" aria-label="Auto-play style">
+              <button id="btn-autoplay-root" class="seg-btn" type="button">Root</button>
+              <button id="btn-autoplay-arp" class="seg-btn is-active" type="button">Arpeggio</button>
+            </div>
+
+            <div id="timbre-pills" class="timbre-pills" role="group" aria-label="Synthesizer timbre"></div>
+
+            <div class="octave-control" role="group" aria-label="Keyboard octave">
+              <button id="btn-oct-down" class="oct-btn" type="button" aria-label="Lower octave">−</button>
+              <span id="octave-label" class="octave-label">C4</span>
+              <button id="btn-oct-up" class="oct-btn" type="button" aria-label="Higher octave">+</button>
+            </div>
+          </div>
+
+          <div id="piano-keyboard" class="piano-keyboard" aria-label="Finger-played piano keyboard"></div>
+        </div>
+      </section>
+
+      <!-- Floating Practice Mode Play Panel OVER the Sheet Music -->
+      <section id="practice-panel" class="floating-panel practice-panel is-hidden" aria-label="Practice Mode play panel">
+        <div class="practice-header">
+          <button id="btn-practice-play" class="play-circle-btn" type="button" title="Play / Pause (Space)" aria-label="Play practice playback">
+            <svg id="icon-practice-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+
+          <button id="btn-practice-restart" class="icon-btn" type="button" title="Restart carol from beginning" aria-label="Restart carol">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+          </button>
+
+          <div class="practice-header__title">
+            <div class="practice-title-row">
+              <strong id="practice-heading">Practice Mode</strong>
+              <span id="practice-section-badge" class="section-badge is-hidden"></span>
+              <span id="practice-triplet-badge" class="section-badge section-badge--triplet is-hidden" title="Playing triplet">3</span>
+            </div>
+            <small id="practice-status-line">Tap any note to hear • Right-click or hold to jump</small>
+          </div>
+
+          <span id="practice-time-readout" class="time-readout">0:00 / 0:00</span>
+
+          <button id="btn-practice-close" class="icon-btn" type="button" title="Close Practice Mode" aria-label="Close Practice Mode">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div id="practice-controls-body" class="practice-controls-body">
+          <div class="progress-row">
+            <input
+              id="practice-scrubber"
+              class="brass-slider"
+              type="range"
+              min="0"
+              max="1000"
+              value="0"
+              aria-label="Song playback position"
+            />
+          </div>
+
+          <div class="parts-row" role="group" aria-label="Four-part SATB voice toggles">
+            <button id="btn-parts-all" class="part-pill part-pill--all is-active" type="button">All</button>
+            <div id="satb-toggles" class="satb-toggles"></div>
+          </div>
+
+          <div class="tempo-row">
+            <span class="tempo-row__label">Tempo</span>
+            <button id="btn-bpm-minus" class="oct-btn" type="button" title="Decrease tempo by 5 BPM" aria-label="Decrease tempo">−</button>
+            <span id="tempo-bpm-readout" class="bpm-readout">108 BPM</span>
+            <button id="btn-bpm-plus" class="oct-btn" type="button" title="Increase tempo by 5 BPM" aria-label="Increase tempo">+</button>
+            <input
+              id="tempo-slider"
+              class="brass-slider tempo-slider"
+              type="range"
+              min="50"
+              max="160"
+              value="100"
+              aria-label="Tempo percentage"
+            />
+            <button id="btn-tempo-reset" class="tempo-pct-btn" type="button" title="Reset tempo to 100%">100%</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compact Floating Launchers when Both Bottom Panels are Closed -->
+      <div id="floating-launchers" class="floating-launchers is-hidden">
+        <button id="fab-quick-key" class="fab-pill is-hidden" type="button" title="Play detected tonic pitch">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h4v4H3v-4zm6-5h4v9H9v-9zm6-6h4v15h-4V6z"/></svg>
+          <span id="fab-quick-key-label">C Major</span>
+        </button>
+        <button id="fab-open-practice" class="fab-circle fab-circle--pine" type="button" title="Open Practice Mode (P)" aria-label="Open Practice Mode">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button id="fab-open-piano" class="fab-circle fab-circle--crimson" type="button" title="Open Pitch &amp; Piano Popup (K)" aria-label="Open Pitch and Piano Popup">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 11.5h.25V19h-4.5v-4.5H10c.55 0 1-.45 1-1V5h2v8.5c0 .55.45 1 1 1zM5 5h2v8.5c0 .55.45 1 1 1h.25V19H5V5zm14 14h-3.25v-4.5H16c.55 0 1-.45 1-1V5h2v14z"/></svg>
+        </button>
+      </div>
+    </main>
+
+    <!-- Songbook Search & Table of Contents Modal -->
+    <div id="search-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="search-modal-heading">
+      <div class="search-dialog">
+        <div class="search-dialog__header">
+          <div class="search-dialog__title-wrap">
+            <img src="assets/logo.png" alt="" width="32" height="32" class="search-dialog__logo" />
+            <div>
+              <h2 id="search-modal-heading">Search Songbook</h2>
+              <p id="search-modal-sub" class="search-dialog__sub">CafeCarols2026.pdf • 40 Carols</p>
+            </div>
+          </div>
+          <button id="btn-close-search" class="icon-btn" type="button" aria-label="Close search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="search-input-wrap">
+          <svg class="search-input-wrap__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Title, lyric, key (e.g. Eb, G minor), composer, or #…"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="btn-clear-search" class="icon-btn icon-btn--compact is-hidden" type="button" aria-label="Clear search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+          </button>
+        </div>
+
+        <div class="search-quick-actions">
+          <button id="btn-jump-cover" class="chip-btn" type="button">Cover (p.1)</button>
+          <button id="btn-jump-toc" class="chip-btn" type="button">Contents (p.2)</button>
+          <label class="chip-btn chip-btn--file" for="input-open-pdf">Open Local PDF…</label>
+          <input id="input-open-pdf" type="file" accept="application/pdf,.pdf" class="sr-only" />
+          <button id="btn-restore-bundled" class="chip-btn chip-btn--crimson is-hidden" type="button">Restore CafeCarols2026</button>
+        </div>
+
+        <div id="search-key-filters" class="search-key-filters" role="group" aria-label="Filter carols by key"></div>
+
+        <div id="search-results-list" class="search-results-list" role="listbox" aria-label="Search results"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
