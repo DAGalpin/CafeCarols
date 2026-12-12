@@ -75,6 +75,11 @@
           </button>
         </div>
 
+        <button id="btn-toggle-thumb" class="toolbar-btn" type="button" title="Quick-thumb carols (B)" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
+          <span class="toolbar-btn__label">Thumb</span>
+        </button>
+
         <button id="btn-open-search" class="toolbar-btn" type="button" title="Search carols (/ or Ctrl+K)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
           <span class="toolbar-btn__label">Search</span>
@@ -92,6 +97,39 @@
       </nav>
     </header>
 
+    <!-- Collapsible Quick-Thumb Carol Browser -->
+    <section id="thumb-bar" class="thumb-bar is-hidden" aria-label="Quick-thumb carol browser">
+      <div class="thumb-bar__scrubber-row">
+        <button id="btn-prev-carol" class="icon-btn icon-btn--compact" type="button" title="Previous carol ([)" aria-label="Previous carol">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+        </button>
+
+        <input
+          id="thumb-scrubber"
+          class="brass-slider thumb-scrubber"
+          type="range"
+          min="0"
+          max="39"
+          value="0"
+          aria-label="Scrub through carols"
+        />
+
+        <button id="btn-next-carol" class="icon-btn icon-btn--compact" type="button" title="Next carol (])" aria-label="Next carol">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+
+        <span id="thumb-position-badge" class="thumb-position-badge">1/40</span>
+
+        <button id="btn-close-thumb" class="icon-btn icon-btn--compact" type="button" title="Hide quick-thumb bar (B)" aria-label="Hide quick-thumb bar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </div>
+
+      <div id="thumb-letter-rail" class="thumb-letter-rail" role="group" aria-label="Jump to carols by initial letter"></div>
+
+      <div id="thumb-filmstrip" class="thumb-filmstrip" role="listbox" aria-label="Carol filmstrip"></div>
+    </section>
+
     <!-- Main Sheet Music Stage -->
     <main id="sheet-stage" class="sheet-stage" aria-label="Sheet music viewer">
       <!-- Desktop Side Page-Turn Chevrons -->
@@ -101,6 +139,19 @@
       <button id="btn-stage-next" class="stage-chevron stage-chevron--right" type="button" aria-label="Next page" title="Next page (→)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg>
       </button>
+
+      <!-- Floating Live Thumb Scrub Preview Callout Card -->
+      <div id="thumb-callout" class="thumb-callout is-hidden" aria-live="polite">
+        <img id="thumb-callout-img" class="thumb-callout__img" src="" alt="" />
+        <span id="thumb-callout-letter" class="thumb-callout__letter">A</span>
+        <div class="thumb-callout__body">
+          <div class="thumb-callout__meta-row">
+            <span id="thumb-callout-meta" class="thumb-callout__meta"></span>
+            <span id="thumb-callout-key" class="thumb-callout__key is-hidden"></span>
+          </div>
+          <strong id="thumb-callout-title" class="thumb-callout__title"></strong>
+        </div>
+      </div>
 
       <!-- Transient Status / Note Feedback Pill -->
       <div id="toast-banner" class="toast-banner is-hidden" role="status" aria-live="polite">

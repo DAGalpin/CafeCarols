@@ -19,6 +19,15 @@ import {
 import { searchCarols } from './searchEngine.js';
 import { SheetMusicViewer } from './sheetViewer.js';
 import { CafeWebSynthesizer } from './synth.js';
+import {
+  adjacentCarol,
+  availableLetters,
+  carolThumbnailUrl,
+  indexLetter,
+  letterGroupPosition,
+  nextCarolForLetter,
+  scrubberIndexForPage,
+} from './thumbBrowser.js';
 
 const STORAGE_PREFS_KEY = 'cafe_carolers_web_prefs_v1';
 const STORAGE_OVERRIDES_KEY = 'cafe_carolers_web_key_overrides_v1';
@@ -60,6 +69,11 @@ class CafeCarolersWebApp {
     this.pickerMode = MUSICAL_MODES.MAJOR;
     this.isPracticePanelOpen = false;
     this.isSearchOpen = false;
+    this.isThumbBarOpen = false;
+    this.thumbPreviewCarol = null;
+    this.preScrubAnchorPage = null;
+    this.isThumbScrubbing = false;
+    this.thumbFilmstripCards = new Map();
     this.searchQuery = '';
     this.selectedKeyFilter = null; // semitone or null
     this.tappedNote = null;
@@ -137,9 +151,26 @@ class CafeCarolersWebApp {
       btnZoomOut: q('btn-zoom-out'),
       btnZoomReset: q('btn-zoom-reset'),
       btnZoomIn: q('btn-zoom-in'),
+      btnToggleThumb: q('btn-toggle-thumb'),
       btnOpenSearch: q('btn-open-search'),
       btnTogglePractice: q('btn-toggle-practice'),
       btnTogglePiano: q('btn-toggle-piano'),
+
+      // Quick-Thumb Carol Browser
+      thumbBar: q('thumb-bar'),
+      btnPrevCarol: q('btn-prev-carol'),
+      thumbScrubber: q('thumb-scrubber'),
+      btnNextCarol: q('btn-next-carol'),
+      thumbPositionBadge: q('thumb-position-badge'),
+      btnCloseThumb: q('btn-close-thumb'),
+      thumbLetterRail: q('thumb-letter-rail'),
+      thumbFilmstrip: q('thumb-filmstrip'),
+      thumbCallout: q('thumb-callout'),
+      thumbCalloutImg: q('thumb-callout-img'),
+      thumbCalloutLetter: q('thumb-callout-letter'),
+      thumbCalloutMeta: q('thumb-callout-meta'),
+      thumbCalloutKey: q('thumb-callout-key'),
+      thumbCalloutTitle: q('thumb-callout-title'),
 
       // Stage
       stage: q('sheet-stage'),
@@ -357,6 +388,30 @@ class CafeCarolersWebApp {
     this.el.btnZoomReset.addEventListener('click', () => this.viewer.resetZoom());
     this.el.btnZoomIn.addEventListener('click', () => this.viewer.zoomIn());
 
+    this.el.btnToggleThumb.addEventListener('click', () => this.toggleThumbBar());
+    this.el.btnCloseThumb.addEventListener('click', () => this.closeThumbBar());
+    this.el.btnPrevCarol.addEventListener('click', () => this.jumpToAdjacentCarol(-1));
+    this.el.btnNextCarol.addEventListener('click', () => this.jumpToAdjacentCarol(+1));
+
+    this.el.thumbScrubber.addEventListener('input', (e) => {
+      this.handleThumbScrubInput(Number(e.target.value));
+    });
+    const commitThumbScrub = () => this.handleThumbScrubCommit();
+    this.el.thumbScrubber.addEventListener('change', commitThumbScrub);
+    this.el.thumbScrubber.addEventListener('pointerup', commitThumbScrub);
+    this.el.thumbScrubber.addEventListener('pointercancel', commitThumbScrub);
+
+    this.el.thumbFilmstrip.addEventListener(
+      'wheel',
+      (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          this.el.thumbFilmstrip.scrollLeft += e.deltaY;
+        }
+      },
+      { passive: false }
+    );
+
     this.el.btnOpenSearch.addEventListener('click', () => this.openSearch());
     this.el.btnTogglePractice.addEventListener('click', () => this.togglePracticePanel());
     this.el.btnTogglePiano.addEventListener('click', () => this.togglePianoPopup());
@@ -559,6 +614,7 @@ class CafeCarolersWebApp {
       this.doc = this.bundledDoc;
       this.applyStoredOverridesToDoc();
       this.viewer.useBundledSongbook(this.doc.pageCount);
+      this.rebuildThumbBar();
 
       // Optional URL hash deep link (e.g. #p=5)
       let startPage = 0;
@@ -633,6 +689,7 @@ class CafeCarolersWebApp {
     this.renderHeader();
     this.renderKeyPicker();
     this.renderOverlayVisibility();
+    this.syncThumbBarState({ scrollFilmstrip: true, instant: this.isThumbScrubbing });
   }
 
   refreshDetectedKey({ triggerAutoPlay = true } = {}) {
@@ -661,19 +718,25 @@ class CafeCarolersWebApp {
 
     const isNewCarol = anchor !== this.lastAnnouncedCarolAnchorPage;
     if (detected && isNewCarol) {
-      this.lastAnnouncedCarolAnchorPage = anchor;
       const canAutoPlay = triggerAutoPlay && shouldAutoPlayTonicOnCarolChange({
         autoPlayOnCarolChange: this.prefs.autoPlayOnCarolChange,
         isPracticePanelOpen: this.isPracticePanelOpen,
         isPracticePlaying: this.practiceEngine.state.isPlaying,
+        isThumbScrubbing: this.isThumbScrubbing,
       });
       if (canAutoPlay) {
+        this.lastAnnouncedCarolAnchorPage = anchor;
         this.scheduleAutoPlay(detected.key);
       } else {
+        if (!this.isThumbScrubbing) {
+          this.lastAnnouncedCarolAnchorPage = anchor;
+        }
         this.cancelAutoPlay();
       }
     } else if (!detected) {
-      this.lastAnnouncedCarolAnchorPage = null;
+      if (!this.isThumbScrubbing) {
+        this.lastAnnouncedCarolAnchorPage = null;
+      }
       this.cancelAutoPlay();
     }
   }
@@ -693,6 +756,7 @@ class CafeCarolersWebApp {
         autoPlayOnCarolChange: this.prefs.autoPlayOnCarolChange,
         isPracticePanelOpen: this.isPracticePanelOpen,
         isPracticePlaying: this.practiceEngine.state.isPlaying,
+        isThumbScrubbing: this.isThumbScrubbing,
       });
       if (!allowed) return;
       if (!this.synth.isAudioUnlocked()) return;
@@ -812,9 +876,11 @@ class CafeCarolersWebApp {
     this.manualKeyOverrides.set(anchor, { tonicId: pc.id, modeId: mode.id });
     this.saveOverrides();
     this.applyStoredOverridesToDoc();
+    this.rebuildThumbBar();
     this.isKeyPickerExpanded = false;
     this.refreshDetectedKey({ triggerAutoPlay: false });
     this.renderKeyPicker();
+    this.syncThumbBarState({ scrollFilmstrip: false });
     this.playCurrentTonicWithPreferredMode();
   }
 
@@ -824,9 +890,261 @@ class CafeCarolersWebApp {
     this.manualKeyOverrides.delete(anchor);
     this.saveOverrides();
     this.applyStoredOverridesToDoc();
+    this.rebuildThumbBar();
     this.isKeyPickerExpanded = false;
     this.refreshDetectedKey({ triggerAutoPlay: false });
     this.renderKeyPicker();
+    this.syncThumbBarState({ scrollFilmstrip: false });
+  }
+
+  // --- Quick-Thumb Carol Browser ---
+
+  toggleThumbBar() {
+    if (!this.doc?.carols?.length) return;
+    this.isThumbBarOpen = !this.isThumbBarOpen;
+    if (!this.isThumbBarOpen) {
+      this.cancelThumbScrubVisuals();
+    }
+    this.renderOverlayVisibility();
+    if (this.isThumbBarOpen) {
+      this.syncThumbBarState({ scrollFilmstrip: true, instant: true });
+    }
+  }
+
+  closeThumbBar() {
+    if (!this.isThumbBarOpen) return;
+    this.isThumbBarOpen = false;
+    this.cancelThumbScrubVisuals();
+    this.renderOverlayVisibility();
+  }
+
+  cancelThumbScrubVisuals() {
+    this.isThumbScrubbing = false;
+    this.thumbPreviewCarol = null;
+    this.preScrubAnchorPage = null;
+    this.el.thumbCallout.classList.add('is-hidden');
+  }
+
+  jumpToAdjacentCarol(delta) {
+    if (!this.doc?.carols?.length) return;
+    const target = adjacentCarol(this.doc.carols, this.currentPageIndex, delta);
+    if (!target) return;
+    this.goToPage(target.startPageIndex, { triggerAutoPlay: true, forceNewCarol: true });
+  }
+
+  jumpToLetter(letter) {
+    if (!this.doc?.carols?.length) return;
+    const activeId = this.thumbPreviewCarol?.id || this.currentCarol?.id || null;
+    const target = nextCarolForLetter(this.doc.carols, activeId, letter);
+    if (!target) return;
+    const groupPos = letterGroupPosition(this.doc.carols, target);
+    if (groupPos && groupPos.total > 1) {
+      this.showToast(`${letter.toUpperCase()} (${groupPos.position}/${groupPos.total}) • ${target.title}`);
+    }
+    this.goToPage(target.startPageIndex, { triggerAutoPlay: true, forceNewCarol: true });
+  }
+
+  handleThumbScrubInput(index) {
+    const carols = this.doc?.carols;
+    if (!carols || !carols.length) return;
+    const clamped = Math.max(0, Math.min(carols.length - 1, Math.round(index)));
+    const carol = carols[clamped];
+    if (!carol) return;
+
+    if (!this.isThumbScrubbing) {
+      this.preScrubAnchorPage = this.currentCarol ? this.currentCarol.startPageIndex : this.lastAnnouncedCarolAnchorPage;
+      this.cancelAutoPlay();
+      this.synth.cancelSequence();
+      this.el.toastBanner.classList.add('is-hidden');
+    }
+
+    this.isThumbScrubbing = true;
+    this.thumbPreviewCarol = carol;
+    this.renderThumbCallout(carol, clamped, carols.length);
+
+    if (this.currentPageIndex !== carol.startPageIndex) {
+      this.goToPage(carol.startPageIndex, { triggerAutoPlay: false });
+    } else {
+      this.syncThumbBarState({ scrollFilmstrip: true, instant: true });
+    }
+  }
+
+  handleThumbScrubCommit() {
+    if (!this.isThumbScrubbing) return;
+    const carol = this.thumbPreviewCarol;
+    const startedAnchor = this.preScrubAnchorPage;
+    this.cancelThumbScrubVisuals();
+    if (!carol) return;
+
+    if (carol.startPageIndex !== startedAnchor) {
+      this.lastAnnouncedCarolAnchorPage = null;
+    }
+    if (this.currentPageIndex !== carol.startPageIndex) {
+      this.goToPage(carol.startPageIndex, { triggerAutoPlay: true });
+    } else {
+      this.refreshDetectedKey({ triggerAutoPlay: true });
+      this.syncThumbBarState({ scrollFilmstrip: true, instant: false });
+    }
+  }
+
+  renderThumbCallout(carol, index, total) {
+    const letter = indexLetter(carol.title);
+    const pageLabel = carol.endPageIndex > carol.startPageIndex
+      ? `p.${carol.startPageIndex + 1}–${carol.endPageIndex + 1}`
+      : `p.${carol.startPageIndex + 1}`;
+    const keyShort = carol.detectedKey?.key?.shortName;
+
+    if (this.doc?.isBundledDefault) {
+      this.el.thumbCalloutImg.src = carolThumbnailUrl(carol);
+      this.el.thumbCalloutImg.alt = carol.title;
+      this.el.thumbCalloutImg.classList.remove('is-hidden');
+    } else {
+      this.el.thumbCalloutImg.classList.add('is-hidden');
+    }
+
+    this.el.thumbCalloutLetter.textContent = letter;
+    this.el.thumbCalloutMeta.textContent = `#${carol.songNumber} • ${index + 1} of ${total} • ${pageLabel}`;
+    if (keyShort) {
+      this.el.thumbCalloutKey.textContent = `♪ ${keyShort}`;
+      this.el.thumbCalloutKey.classList.remove('is-hidden');
+    } else {
+      this.el.thumbCalloutKey.classList.add('is-hidden');
+    }
+    this.el.thumbCalloutTitle.textContent = carol.title;
+    this.el.thumbCallout.classList.remove('is-hidden');
+  }
+
+  rebuildThumbBar() {
+    const carols = this.doc?.carols || [];
+    const isBundled = Boolean(this.doc?.isBundledDefault);
+    this.el.thumbScrubber.max = String(Math.max(0, carols.length - 1));
+    this.el.thumbScrubber.disabled = carols.length <= 1;
+
+    // Smart A–Z quick-jump rail
+    this.el.thumbLetterRail.innerHTML = '';
+    const letterFrag = document.createDocumentFragment();
+    if (isBundled) {
+      const tocBtn = document.createElement('button');
+      tocBtn.type = 'button';
+      tocBtn.className = 'thumb-letter-btn thumb-letter-btn--toc';
+      tocBtn.dataset.special = 'toc';
+      tocBtn.textContent = 'TOC';
+      tocBtn.title = 'Jump to Table of Contents (p.2)';
+      tocBtn.addEventListener('click', () => {
+        this.goToPage(1, { triggerAutoPlay: false });
+      });
+      letterFrag.appendChild(tocBtn);
+    }
+
+    const letters = availableLetters(carols);
+    for (const letter of letters) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'thumb-letter-btn';
+      btn.dataset.letter = letter;
+      btn.textContent = letter;
+      btn.title = `Jump to ${letter} carols (tap again to cycle)`;
+      btn.addEventListener('click', () => this.jumpToLetter(letter));
+      letterFrag.appendChild(btn);
+    }
+    this.el.thumbLetterRail.appendChild(letterFrag);
+
+    // Synchronized horizontal carol filmstrip with miniature sheet thumbnails
+    this.el.thumbFilmstrip.innerHTML = '';
+    this.thumbFilmstripCards.clear();
+    const cardFrag = document.createDocumentFragment();
+    for (const carol of carols) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'thumb-card';
+      card.dataset.carolId = carol.id;
+      card.setAttribute('role', 'option');
+      card.setAttribute('aria-selected', 'false');
+
+      const keyShort = carol.detectedKey?.key?.shortName;
+      const pageLabel = carol.endPageIndex > carol.startPageIndex
+        ? `p.${carol.startPageIndex + 1}–${carol.endPageIndex + 1}`
+        : `p.${carol.startPageIndex + 1}`;
+      const thumbImgHtml = isBundled
+        ? `<img class="thumb-card__img" src="${carolThumbnailUrl(carol)}" alt="" loading="lazy" decoding="async" />`
+        : '';
+
+      card.innerHTML = `
+        ${thumbImgHtml}
+        <span class="thumb-card__body">
+          <span class="thumb-card__top">
+            <span class="thumb-card__num">#${carol.songNumber}</span>
+            ${keyShort ? `<span class="thumb-card__key">♪ ${this.escapeHtml(keyShort)}</span>` : ''}
+            <span class="thumb-card__page">${pageLabel}</span>
+          </span>
+          <span class="thumb-card__title">${this.escapeHtml(carol.title)}</span>
+        </span>
+      `;
+      card.addEventListener('click', () => {
+        this.goToPage(carol.startPageIndex, { triggerAutoPlay: true, forceNewCarol: true });
+      });
+      this.thumbFilmstripCards.set(carol.id, card);
+      cardFrag.appendChild(card);
+    }
+    this.el.thumbFilmstrip.appendChild(cardFrag);
+  }
+
+  syncThumbBarState({ scrollFilmstrip = true, instant = false } = {}) {
+    const carols = this.doc?.carols || [];
+    if (!carols.length) return;
+
+    const activeCarol = this.thumbPreviewCarol || this.currentCarol;
+    const activeIdx = activeCarol
+      ? carols.findIndex((c) => c.id === activeCarol.id)
+      : -1;
+    const scrubberIdx = activeIdx >= 0
+      ? activeIdx
+      : scrubberIndexForPage(carols, this.currentPageIndex);
+
+    if (!this.isThumbScrubbing) {
+      this.el.thumbScrubber.value = String(scrubberIdx);
+    }
+
+    const hasPrev = Boolean(adjacentCarol(carols, this.currentPageIndex, -1));
+    const hasNext = Boolean(adjacentCarol(carols, this.currentPageIndex, +1));
+    this.el.btnPrevCarol.disabled = !hasPrev;
+    this.el.btnNextCarol.disabled = !hasNext;
+
+    let posText = `p.${this.currentPageIndex + 1}`;
+    if (activeIdx >= 0) {
+      posText = `${activeIdx + 1}/${carols.length}`;
+    } else if (this.doc.isBundledDefault && this.currentPageIndex === 0) {
+      posText = 'Cover';
+    } else if (this.doc.isBundledDefault && this.currentPageIndex === 1) {
+      posText = 'TOC';
+    }
+    this.el.thumbPositionBadge.textContent = posText;
+
+    const activeLetter = activeCarol ? indexLetter(activeCarol.title) : null;
+    const isTocActive = !activeCarol && this.doc.isBundledDefault && this.currentPageIndex === 1;
+    for (const btn of this.el.thumbLetterRail.querySelectorAll('.thumb-letter-btn')) {
+      if (btn.dataset.special === 'toc') {
+        btn.classList.toggle('is-active', isTocActive);
+      } else {
+        btn.classList.toggle('is-active', btn.dataset.letter === activeLetter);
+      }
+    }
+
+    let activeCardEl = null;
+    for (const [id, el] of this.thumbFilmstripCards.entries()) {
+      const isSelected = Boolean(activeCarol && id === activeCarol.id);
+      el.classList.toggle('is-active', isSelected);
+      el.setAttribute('aria-selected', String(isSelected));
+      if (isSelected) activeCardEl = el;
+    }
+
+    if (scrollFilmstrip && this.isThumbBarOpen && activeCardEl) {
+      activeCardEl.scrollIntoView({
+        behavior: instant ? 'auto' : 'smooth',
+        inline: 'center',
+        block: 'nearest',
+      });
+    }
   }
 
   // --- Overlay Panel Toggles ---
@@ -919,6 +1237,7 @@ class CafeCarolersWebApp {
         })),
       };
       this.lastAnnouncedCarolAnchorPage = null;
+      this.rebuildThumbBar();
       this.goToPage(0, { triggerAutoPlay: false });
       this.showToast(`Loaded ${meta.title} (${meta.pageCount} pages)`);
     } catch (err) {
@@ -933,6 +1252,7 @@ class CafeCarolersWebApp {
     this.applyStoredOverridesToDoc();
     this.viewer.useBundledSongbook(this.doc.pageCount);
     this.lastAnnouncedCarolAnchorPage = null;
+    this.rebuildThumbBar();
     this.goToPage(0, { triggerAutoPlay: false });
     this.showToast('Restored CafeCarols2026.pdf');
   }
@@ -1038,6 +1358,11 @@ class CafeCarolersWebApp {
     this.el.btnTogglePractice.setAttribute('aria-pressed', String(showPractice));
     this.el.btnTogglePiano.classList.toggle('is-active', showPiano);
     this.el.btnTogglePiano.setAttribute('aria-pressed', String(showPiano));
+
+    const showThumb = this.isThumbBarOpen && Boolean(this.doc?.carols?.length);
+    this.el.thumbBar.classList.toggle('is-hidden', !showThumb);
+    this.el.btnToggleThumb.classList.toggle('is-active', showThumb);
+    this.el.btnToggleThumb.setAttribute('aria-pressed', String(showThumb));
   }
 
   renderPracticeStatusLine(snap = this.practiceEngine.getSnapshot()) {
@@ -1208,6 +1533,8 @@ class CafeCarolersWebApp {
       } else if (this.isKeyPickerExpanded) {
         this.isKeyPickerExpanded = false;
         this.renderKeyPicker();
+      } else if (this.isThumbBarOpen) {
+        this.closeThumbBar();
       }
       return;
     }
@@ -1232,6 +1559,19 @@ class CafeCarolersWebApp {
       case 'PageDown':
         e.preventDefault();
         this.goToPage(this.currentPageIndex + 1);
+        break;
+      case '[':
+        e.preventDefault();
+        this.jumpToAdjacentCarol(-1);
+        break;
+      case ']':
+        e.preventDefault();
+        this.jumpToAdjacentCarol(+1);
+        break;
+      case 'b':
+      case 'B':
+        e.preventDefault();
+        this.toggleThumbBar();
         break;
       case '/':
         e.preventDefault();

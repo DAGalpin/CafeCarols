@@ -7,14 +7,19 @@ export const MAX_BPM = 220;
 
 /**
  * Policy: Tonic chord / root auto-play on carol switch is automatically disabled whenever the
- * Practice Mode playback panel is open (whether actively playing or paused).
+ * Practice Mode playback panel is open (whether actively playing or paused) or while actively
+ * thumb-scrubbing through carols.
  */
 export function shouldAutoPlayTonicOnCarolChange({
   autoPlayOnCarolChange,
   isPracticePanelOpen,
   isPracticePlaying,
+  isThumbScrubbing = false,
 }) {
-  return Boolean(autoPlayOnCarolChange) && !isPracticePanelOpen && !isPracticePlaying;
+  return Boolean(autoPlayOnCarolChange) &&
+    !isPracticePanelOpen &&
+    !isPracticePlaying &&
+    !isThumbScrubbing;
 }
 
 /**

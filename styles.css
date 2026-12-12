@@ -321,6 +321,272 @@ button:focus-visible, input:focus-visible {
 }
 
 /* ============================================================================
+   Quick-Thumb Carol Browser Drawer & Live Scrub Preview Callout
+   ============================================================================ */
+
+.thumb-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 14px 9px;
+  background: linear-gradient(180deg, rgba(33, 52, 36, 0.98) 0%, rgba(22, 41, 28, 0.98) 100%);
+  border-bottom: 1px solid var(--border-brass);
+  box-shadow: 0 8px 20px rgba(6, 14, 9, 0.45);
+  z-index: 25;
+}
+
+.thumb-bar__scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.thumb-scrubber {
+  flex: 1 1 auto;
+}
+
+.thumb-position-badge {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: var(--pine-forest);
+  border: 1px solid var(--border-brass);
+  color: var(--fairy-gold);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.thumb-letter-rail {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.thumb-letter-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.thumb-letter-btn {
+  flex: 0 0 auto;
+  min-width: 28px;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--pine-forest);
+  border: 1px solid rgba(191, 155, 96, 0.28);
+  color: var(--vintage-cream);
+  font-size: 0.75rem;
+  font-weight: 700;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.thumb-letter-btn--toc {
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  color: var(--warm-parchment);
+}
+
+.thumb-letter-btn:hover {
+  background: var(--pine-canopy);
+  border-color: var(--border-brass-strong);
+  color: var(--fairy-gold);
+}
+
+.thumb-letter-btn.is-active {
+  background: var(--holly-crimson);
+  border-color: var(--fairy-gold);
+  color: var(--fairy-gold);
+}
+
+.thumb-filmstrip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(191, 155, 96, 0.4) transparent;
+}
+
+.thumb-filmstrip::-webkit-scrollbar {
+  height: 5px;
+}
+
+.thumb-filmstrip::-webkit-scrollbar-thumb {
+  background: rgba(191, 155, 96, 0.42);
+  border-radius: var(--radius-pill);
+}
+
+.thumb-card {
+  flex: 0 0 auto;
+  width: 214px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 6px;
+  border-radius: 10px;
+  background: rgba(43, 70, 48, 0.86);
+  border: 1px solid rgba(191, 155, 96, 0.3);
+  text-align: left;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.thumb-card:hover {
+  background: rgba(53, 89, 59, 0.96);
+  border-color: var(--border-brass-strong);
+  transform: translateY(-1px);
+}
+
+.thumb-card.is-active {
+  background: var(--holly-burgundy);
+  border: 1.5px solid var(--fairy-gold);
+}
+
+.thumb-card__img {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 39px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid rgba(243, 218, 158, 0.35);
+}
+
+.thumb-card__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.thumb-card__top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.thumb-card__num {
+  font-weight: 700;
+  color: var(--antique-brass);
+}
+
+.thumb-card.is-active .thumb-card__num {
+  color: var(--fairy-gold);
+}
+
+.thumb-card__key {
+  font-weight: 700;
+  color: var(--fairy-gold);
+}
+
+.thumb-card__page {
+  margin-left: auto;
+  color: rgba(233, 218, 192, 0.72);
+}
+
+.thumb-card__title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--vintage-cream);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thumb-card.is-active .thumb-card__title {
+  color: var(--fairy-gold);
+  font-weight: 700;
+}
+
+.thumb-callout {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(440px, calc(100% - 28px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(33, 52, 36, 0.96);
+  border: 1.5px solid rgba(243, 218, 158, 0.85);
+  box-shadow: var(--shadow-panel);
+  pointer-events: none;
+}
+
+.thumb-callout__img {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 57px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1px solid rgba(243, 218, 158, 0.45);
+}
+
+.thumb-callout__letter {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--holly-crimson);
+  border: 1px solid rgba(243, 218, 158, 0.8);
+  color: var(--fairy-gold);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.thumb-callout__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.thumb-callout__meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.thumb-callout__meta {
+  font-size: 0.74rem;
+  color: rgba(233, 218, 192, 0.86);
+  font-variant-numeric: tabular-nums;
+}
+
+.thumb-callout__key {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--holly-burgundy);
+  color: var(--fairy-gold);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.thumb-callout__title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  line-height: 1.2;
+  color: var(--fairy-gold);
+}
+
+/* ============================================================================
    Main Sheet Music Stage & Coordinate-Locked Highlight Canvas
    ============================================================================ */
 
@@ -1600,6 +1866,25 @@ button:focus-visible, input:focus-visible {
 
   .sheet-stage {
     padding: 8px 6px;
+  }
+
+  .thumb-bar {
+    padding: 6px 10px 8px;
+    gap: 5px;
+  }
+
+  .thumb-card {
+    width: 186px;
+  }
+
+  .thumb-card__img {
+    width: 26px;
+    height: 34px;
+  }
+
+  .thumb-callout__img {
+    width: 36px;
+    height: 47px;
   }
 
   .floating-panel {
