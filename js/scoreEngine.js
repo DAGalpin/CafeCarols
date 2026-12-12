@@ -78,22 +78,69 @@ export class CarolScore {
       this.notesByPage.get(note.pageIndex).push(note);
     }
 
-    // Identify notes that tie forward into the immediately following same-pitch note in the same voice
+    // Precompute continuous audio tie chains (A -> B -> C merged into one sustained span),
+    // plus lookup maps for zero-gap visual handoff and note-to-chain resolution.
+    this.tieChains = [];
+    this.tieChainByNoteId = new Map();
     this.tiedSourceNoteIds = new Set();
     for (const code of VOICE_PART_ORDER) {
-      const voiceNotes = this.notes.filter((n) => n.partCode === code);
-      for (let i = 1; i < voiceNotes.length; i++) {
+      const voiceNotes = this.notes
+        .filter((n) => n.partCode === code)
+        .sort((a, b) => a.startBeat - b.startBeat || a.id - b.id);
+      for (let i = 0; i < voiceNotes.length; i++) {
         const curr = voiceNotes[i];
-        if (!curr.tiedFromPrev) continue;
-        for (let j = i - 1; j >= Math.max(0, i - 3); j--) {
-          const prev = voiceNotes[j];
-          if (prev.midiNote === curr.midiNote && Math.abs(curr.startBeat - prev.endBeat) <= 0.12) {
-            this.tiedSourceNoteIds.add(prev.id);
-            break;
+        let linkedPrev = null;
+        if (curr.tiedFromPrev) {
+          for (let j = i - 1; j >= Math.max(0, i - 3); j--) {
+            const prev = voiceNotes[j];
+            if (
+              prev.midiNote === curr.midiNote &&
+              curr.startBeat >= prev.startBeat - 0.01 &&
+              curr.startBeat - prev.endBeat <= 0.35
+            ) {
+              linkedPrev = prev;
+              break;
+            }
           }
+        }
+        const prevChain = linkedPrev ? this.tieChainByNoteId.get(linkedPrev.id) : null;
+        if (linkedPrev && prevChain) {
+          prevChain.endBeat = Math.max(prevChain.endBeat, curr.endBeat);
+          prevChain.noteIds.push(curr.id);
+          prevChain.isTripletTail = curr.isTriplet;
+          this.tieChainByNoteId.set(curr.id, prevChain);
+          this.tiedSourceNoteIds.add(linkedPrev.id);
+        } else {
+          const chain = {
+            rootNoteId: curr.id,
+            partCode: curr.partCode,
+            part: curr.part,
+            midiNote: curr.midiNote,
+            startBeat: curr.startBeat,
+            endBeat: curr.endBeat,
+            noteIds: [curr.id],
+            isTripletTail: curr.isTriplet,
+          };
+          this.tieChains.push(chain);
+          this.tieChainByNoteId.set(curr.id, chain);
         }
       }
     }
+  }
+
+  contiguousRunBounds(segmentIndex) {
+    const segs = this.effectiveSegments;
+    if (!segs.length) return [0, this.totalBeats];
+    const idx = Math.max(0, Math.min(segs.length - 1, segmentIndex));
+    let startIdx = idx;
+    while (startIdx > 0 && !this.isNonContiguousTransition(startIdx - 1, startIdx)) {
+      startIdx--;
+    }
+    let endIdx = idx;
+    while (endIdx < segs.length - 1 && !this.isNonContiguousTransition(endIdx, endIdx + 1)) {
+      endIdx++;
+    }
+    return [segs[startIdx].writtenStartBeat, segs[endIdx].writtenEndBeat];
   }
 
   resolvePlaybackPosition(unfoldedBeat) {
@@ -196,7 +243,8 @@ export class ScorePlaybackEngine {
     this.currentScore = null;
     this.rafId = null;
     this.lastTimestamp = 0;
-    this.activeNoteMap = new Map(); // note.id -> note
+    this.activeNoteMap = new Map();     // visual: note.id -> note
+    this.activeAudioChains = new Map(); // audio: chain.rootNoteId -> chain
     this.lastSegmentIndex = -1;
     this.listeners = new Set();
 
@@ -437,6 +485,9 @@ export class ScorePlaybackEngine {
       for (const [id, note] of this.activeNoteMap.entries()) {
         if (note.partCode === partCode) this.activeNoteMap.delete(id);
       }
+      for (const [rootId, chain] of this.activeAudioChains.entries()) {
+        if (chain.partCode === partCode) this.activeAudioChains.delete(rootId);
+      }
       this.state.soundingNotes = Array.from(this.activeNoteMap.values());
     } else {
       this.state.enabledParts.add(partCode);
@@ -484,8 +535,8 @@ export class ScorePlaybackEngine {
     const segStart = pos.segment.writtenStartBeat;
     const segEnd = pos.segment.writtenEndBeat;
 
-    const desired = [];
-    const desiredIds = new Set();
+    // 1. Visual highlight tracking (per individual notehead so highlight glides across tied noteheads)
+    this.activeNoteMap.clear();
     for (const note of score.notes) {
       if (!enabledParts.has(note.partCode)) continue;
       if (note.startBeat < segStart - 0.05 || note.startBeat >= segEnd - 0.01) continue;
@@ -495,52 +546,54 @@ export class ScorePlaybackEngine {
         : (note.isTriplet ? Math.min(0.022, note.durationBeats * 0.04) : Math.min(0.05, note.durationBeats * 0.05));
       const cutoff = Math.max(note.startBeat + 0.03, effectiveEnd - gap);
       if (writtenBeat >= note.startBeat && writtenBeat < cutoff) {
-        desired.push(note);
-        desiredIds.add(note.id);
+        this.activeNoteMap.set(note.id, note);
       }
     }
 
-    // Track tied continuations so voices sustain smoothly without re-attack
-    const tiedContinuations = new Set();
-    for (const n of desired) {
-      if (n.tiedFromPrev) {
-        for (const held of this.activeNoteMap.values()) {
-          if (held.partCode === n.partCode && held.midiNote === n.midiNote) {
-            tiedContinuations.add(`${n.partCode}:${n.midiNote}`);
-            break;
-          }
-        }
+    // 2. Audio sustain tracking keyed by precomputed TieChain.rootNoteId:
+    //    A tied chain (A -> B -> C) attacks ONCE on A and sustains continuously through C!
+    const [runStart, runEnd] = score.contiguousRunBounds(pos.segmentIndex);
+    const desiredChains = [];
+    const desiredChainIds = new Set();
+    for (const chain of score.tieChains) {
+      if (!enabledParts.has(chain.partCode)) continue;
+      if (chain.endBeat <= runStart + 0.01 || chain.startBeat >= runEnd - 0.01) continue;
+      const effectiveStart = Math.max(chain.startBeat, runStart);
+      const effectiveEnd = Math.min(chain.endBeat, runEnd);
+      const chainDur = Math.max(0.05, effectiveEnd - effectiveStart);
+      const gap = chain.isTripletTail
+        ? Math.min(0.022, chainDur * 0.04)
+        : Math.min(0.05, chainDur * 0.05);
+      const cutoff = Math.max(effectiveStart + 0.03, effectiveEnd - gap);
+      if (writtenBeat >= effectiveStart && writtenBeat < cutoff) {
+        desiredChains.push(chain);
+        desiredChainIds.add(chain.rootNoteId);
       }
     }
 
-    // 1. Release ended notes
-    for (const [id, ended] of Array.from(this.activeNoteMap.entries())) {
-      if (desiredIds.has(id)) continue;
-      this.activeNoteMap.delete(id);
-      const pairKey = `${ended.partCode}:${ended.midiNote}`;
-      const isTiedForward = tiedContinuations.has(pairKey);
+    // Release ended audio chains
+    for (const [rootId, ended] of Array.from(this.activeAudioChains.entries())) {
+      if (desiredChainIds.has(rootId)) continue;
+      this.activeAudioChains.delete(rootId);
       let stillHeld = false;
-      for (const other of this.activeNoteMap.values()) {
+      for (const other of this.activeAudioChains.values()) {
         if (other.partCode === ended.partCode && other.midiNote === ended.midiNote) {
           stillHeld = true;
           break;
         }
       }
-      if (!isTiedForward && !stillHeld) {
+      if (!stillHeld) {
         this.synth.scoreNoteOff(ended.midiNote, ended.part.channelTag);
       }
     }
 
-    // 2. Attack newly entered notes (skip re-attack on tied continuations)
+    // Attack newly entered audio chains (tied continuations share rootNoteId -> never re-attack!)
     const soloBoost = enabledParts.size === 1 ? 1.08 : 1.0;
-    for (const note of desired) {
-      if (this.activeNoteMap.has(note.id)) continue;
-      this.activeNoteMap.set(note.id, note);
-      const pairKey = `${note.partCode}:${note.midiNote}`;
-      if (!tiedContinuations.has(pairKey)) {
-        const vel = Math.min(0.96, note.part.baseVelocity * soloBoost);
-        this.synth.scoreNoteOn(note.midiNote, vel, note.part.channelTag);
-      }
+    for (const chain of desiredChains) {
+      if (this.activeAudioChains.has(chain.rootNoteId)) continue;
+      this.activeAudioChains.set(chain.rootNoteId, chain);
+      const vel = Math.min(0.96, chain.part.baseVelocity * soloBoost);
+      this.synth.scoreNoteOn(chain.midiNote, vel, chain.part.channelTag);
     }
 
     return pos;
@@ -551,6 +604,7 @@ export class ScorePlaybackEngine {
       this.synth.releaseChannel(VOICE_PARTS[code].channelTag);
     }
     this.activeNoteMap.clear();
+    this.activeAudioChains.clear();
   }
 
   stopAndReleaseActiveVoices() {
