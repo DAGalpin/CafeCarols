@@ -1,5 +1,9 @@
 import { detectKeyFromPageText } from './musicTheory.js';
-import { PAGE_VIEW_SLICES } from './paginationEngine.js';
+import {
+  clampPaginationZoom,
+  computeCameraTranslation,
+  computeFocusFromTranslation,
+} from './paginationEngine.js';
 
 const PDFJS_CDN_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs';
 const PDFJS_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs';
@@ -16,6 +20,9 @@ export class SheetMusicViewer {
     onNoteTap,
     onNoteLongPress,
     onPaginationTap,
+    onPaginationViewportChanged,
+    onPaginationZoomPinchUpdate,
+    onPaginationCameraSettled,
     onSwipePage,
     onZoomChange,
     onExternalPageKeyDetected,
@@ -24,6 +31,9 @@ export class SheetMusicViewer {
     this.onNoteTap = onNoteTap;
     this.onNoteLongPress = onNoteLongPress;
     this.onPaginationTap = onPaginationTap;
+    this.onPaginationViewportChanged = onPaginationViewportChanged;
+    this.onPaginationZoomPinchUpdate = onPaginationZoomPinchUpdate;
+    this.onPaginationCameraSettled = onPaginationCameraSettled;
     this.onSwipePage = onSwipePage;
     this.onZoomChange = onZoomChange;
     this.onExternalPageKeyDetected = onExternalPageKeyDetected;
@@ -49,11 +59,13 @@ export class SheetMusicViewer {
     this.tx = 0;
     this.ty = 0;
 
-    // Tap-to-Paginate mode & Half-Page slice framing
+    // Single-carol dynamic Tap-to-Paginate camera state
     this.isPaginationMode = false;
-    this.activeSlice = PAGE_VIEW_SLICES.FULL;
-    this.sliceScale = 1;
-    this.sliceTy = 0;
+    this.activePaginationStep = null;
+    this.paginationZoom = 2.0;
+    this.didPinchInGesture = false;
+    this.didManualPanInGesture = false;
+    this.lastReportedViewport = { w: 0, h: 0 };
 
     // Highlight state
     this.highlightedNotes = [];
@@ -77,15 +89,23 @@ export class SheetMusicViewer {
     this.imgEl.addEventListener('load', () => {
       this.loadingEl.classList.add('is-hidden');
       this.syncOverlayCanvasSize();
-      this.applySliceFraming(false);
+      this.reportViewportMetrics();
+      if (this.isPaginationMode && this.activePaginationStep) {
+        this.applyPaginationCamera(false);
+      }
       this.drawHighlights();
     });
 
-    // ResizeObserver keeps highlight canvas crisp whenever viewport or panel size changes
+    // ResizeObserver keeps highlight canvas & dynamic pagination windows synced on resize/rotation
     this.resizeObserver = new ResizeObserver(() => {
       this.syncOverlayCanvasSize();
-      this.clampTranslation();
-      this.applySliceFraming(false);
+      this.reportViewportMetrics();
+      if (this.isPaginationMode && this.activePaginationStep) {
+        this.applyPaginationCamera(false);
+      } else {
+        this.clampTranslation();
+        this.applyTransform();
+      }
       this.drawHighlights();
     });
     this.resizeObserver.observe(this.frameEl);
@@ -93,10 +113,17 @@ export class SheetMusicViewer {
 
     // Wheel zoom (Ctrl+wheel or trackpad pinch)
     this.stageEl.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || Math.abs(e.deltaY) > 0 && this.scale > 1.02) {
-        if (e.ctrlKey) {
-          e.preventDefault();
-          const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      if (e.ctrlKey) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        if (this.isPaginationMode) {
+          const nextZoom = clampPaginationZoom(this.scale * factor);
+          this.setZoom(nextZoom, e.clientX, e.clientY);
+          const focus = this.getCurrentNormalizedFocus();
+          if (this.onPaginationCameraSettled) {
+            this.onPaginationCameraSettled(this.scale, focus.focusX, focus.focusY, true);
+          }
+        } else {
           this.setZoom(this.scale * factor, e.clientX, e.clientY);
         }
       }
@@ -189,7 +216,9 @@ export class SheetMusicViewer {
       // Pre-warm adjacent pages for instant page turns
       this.prewarmBundledPage(clamped + 1);
       this.prewarmBundledPage(clamped - 1);
-      this.applySliceFraming(false);
+      if (this.isPaginationMode && this.activePaginationStep) {
+        this.applyPaginationCamera(false);
+      }
       this.drawHighlights();
       return;
     }
@@ -218,7 +247,9 @@ export class SheetMusicViewer {
 
       this.loadingEl.classList.add('is-hidden');
       this.syncOverlayCanvasSize();
-      this.applySliceFraming(false);
+      if (this.isPaginationMode && this.activePaginationStep) {
+        this.applyPaginationCamera(false);
+      }
       this.drawHighlights();
 
       // Client-side key detection from PDF text & annotations!
@@ -245,66 +276,73 @@ export class SheetMusicViewer {
     }
   }
 
+  getAvailableViewportMetrics() {
+    const stageStyle = window.getComputedStyle(this.stageEl);
+    const padX = (parseFloat(stageStyle.paddingLeft) || 0) + (parseFloat(stageStyle.paddingRight) || 0);
+    const padY = (parseFloat(stageStyle.paddingTop) || 0) + (parseFloat(stageStyle.paddingBottom) || 0);
+    const availW = Math.max(100, this.stageEl.clientWidth - padX);
+    const availH = Math.max(100, this.stageEl.clientHeight - padY);
+    const pageW = Math.max(1, this.frameEl.clientWidth);
+    const pageH = Math.max(1, this.frameEl.clientHeight);
+    return { availW, availH, pageW, pageH };
+  }
+
+  reportViewportMetrics() {
+    if (!this.onPaginationViewportChanged) return;
+    const { availW, availH } = this.getAvailableViewportMetrics();
+    if (
+      Math.abs(availW - this.lastReportedViewport.w) >= 4 ||
+      Math.abs(availH - this.lastReportedViewport.h) >= 4
+    ) {
+      this.lastReportedViewport = { w: availW, h: availH };
+      this.onPaginationViewportChanged(availW, availH);
+    }
+  }
+
   setPaginationMode(enabled) {
     this.isPaginationMode = Boolean(enabled);
     this.stageEl.classList.toggle('is-pagination-mode', this.isPaginationMode);
     if (!this.isPaginationMode) {
-      this.activeSlice = PAGE_VIEW_SLICES.FULL;
-      this.applySliceFraming(false);
-    }
-    this.drawHighlights();
-  }
-
-  setPageViewSlice(slice, { animate = true } = {}) {
-    const nextSlice = slice || PAGE_VIEW_SLICES.FULL;
-    const changed = this.activeSlice !== nextSlice;
-    this.activeSlice = nextSlice;
-    if (changed && this.scale > 1.02) {
-      this.scale = 1;
-      this.tx = 0;
-      this.ty = 0;
-      if (this.onZoomChange) this.onZoomChange(this.scale);
-    }
-    this.applySliceFraming(animate);
-    this.drawHighlights();
-  }
-
-  applySliceFraming(animate = false) {
-    if (this.scale > 1.02) {
+      this.activePaginationStep = null;
       this.frameEl.classList.remove('is-slice-animating');
-      this.applyTransform();
-      return;
+      this.resetZoom(true);
     }
+    this.drawHighlights();
+  }
 
-    const useHalf = this.isPaginationMode && this.activeSlice !== PAGE_VIEW_SLICES.FULL;
-    if (!useHalf) {
-      this.sliceScale = 1;
-      this.sliceTy = 0;
-    } else {
-      const stageStyle = window.getComputedStyle(this.stageEl);
-      const padX = (parseFloat(stageStyle.paddingLeft) || 0) + (parseFloat(stageStyle.paddingRight) || 0);
-      const padY = (parseFloat(stageStyle.paddingTop) || 0) + (parseFloat(stageStyle.paddingBottom) || 0);
-      const availW = Math.max(1, this.stageEl.clientWidth - padX);
-      const availH = Math.max(1, this.stageEl.clientHeight - padY);
-      const pageW = Math.max(1, this.frameEl.clientWidth);
-      const pageH = Math.max(1, this.frameEl.clientHeight);
-
-      const verticalFitScale = Math.max(1.0, Math.min(1.90, availH / (pageH * 0.58)));
-      const horizontalSafeScale = Math.max(1.12, Math.min(2.0, availW / (pageW * 0.88)));
-      this.sliceScale = Math.max(1.12, Math.min(1.88, Math.min(verticalFitScale, horizontalSafeScale)));
-
-      const overflowY = Math.max(0, (pageH * this.sliceScale - availH) / 2);
-      if (this.activeSlice === PAGE_VIEW_SLICES.TOP) {
-        this.sliceTy = overflowY;
-      } else if (this.activeSlice === PAGE_VIEW_SLICES.BOTTOM) {
-        this.sliceTy = -overflowY;
-      } else {
-        this.sliceTy = 0;
-      }
+  setPaginationCamera(step, zoom, { animate = true } = {}) {
+    this.activePaginationStep = step || null;
+    this.paginationZoom = clampPaginationZoom(zoom);
+    if (this.isPaginationMode && this.activePaginationStep) {
+      this.applyPaginationCamera(animate);
     }
+    this.drawHighlights();
+  }
 
+  applyPaginationCamera(animate = false) {
+    if (!this.isPaginationMode || !this.activePaginationStep) return;
+    const { availW, availH, pageW, pageH } = this.getAvailableViewportMetrics();
+    const targetZoom = clampPaginationZoom(this.paginationZoom);
+    const { tx, ty } = computeCameraTranslation(
+      this.activePaginationStep.focusX,
+      this.activePaginationStep.focusY,
+      targetZoom,
+      pageW,
+      pageH,
+      availW,
+      availH
+    );
+    this.scale = targetZoom;
+    this.tx = tx;
+    this.ty = ty;
     this.frameEl.classList.toggle('is-slice-animating', Boolean(animate));
     this.applyTransform();
+    if (this.onZoomChange) this.onZoomChange(this.scale);
+  }
+
+  getCurrentNormalizedFocus() {
+    const { pageW, pageH } = this.getAvailableViewportMetrics();
+    return computeFocusFromTranslation(this.tx, this.ty, this.scale, pageW, pageH);
   }
 
   setHighlights(soundingNotes, tappedNote) {
@@ -337,35 +375,41 @@ export class SheetMusicViewer {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // 0. Half-Page focus veil & active-band guide when Tap-to-Paginate Half mode is active
-    if (this.isPaginationMode && this.activeSlice !== PAGE_VIEW_SLICES.FULL && this.scale <= 1.02) {
-      const stripeW = Math.max(4, Math.round(w * 0.008));
+    // 0. Active-system focus veil & left accent bar when zoomed in Tap-to-Paginate mode
+    const step = this.activePaginationStep;
+    if (
+      this.isPaginationMode &&
+      step &&
+      step.pageIndex === this.currentPageIndex &&
+      step.highlightActiveBand &&
+      this.scale > 1.06
+    ) {
+      const y0 = Math.max(0, Math.min(h, step.activeBandY0 * h));
+      const y1 = Math.max(y0, Math.min(h, step.activeBandY1 * h));
+      const stripeW = Math.max(4, Math.round(w * 0.007));
       ctx.save();
-      if (this.activeSlice === PAGE_VIEW_SLICES.TOP) {
-        const boundaryY = h * 0.56;
-        ctx.fillStyle = 'rgba(22, 41, 28, 0.14)';
-        ctx.fillRect(0, boundaryY, w, h - boundaryY);
-        ctx.strokeStyle = 'rgba(243, 218, 158, 0.58)';
-        ctx.lineWidth = Math.max(1.5, w * 0.0022);
+      if (y0 > 2) {
+        ctx.fillStyle = 'rgba(22, 41, 28, 0.11)';
+        ctx.fillRect(0, 0, w, y0);
+        ctx.strokeStyle = 'rgba(243, 218, 158, 0.45)';
+        ctx.lineWidth = Math.max(1.2, w * 0.0018);
         ctx.beginPath();
-        ctx.moveTo(0, boundaryY);
-        ctx.lineTo(w, boundaryY);
+        ctx.moveTo(0, y0);
+        ctx.lineTo(w, y0);
         ctx.stroke();
-        ctx.fillStyle = 'rgba(243, 218, 158, 0.86)';
-        ctx.fillRect(0, 0, stripeW, boundaryY);
-      } else if (this.activeSlice === PAGE_VIEW_SLICES.BOTTOM) {
-        const boundaryY = h * 0.44;
-        ctx.fillStyle = 'rgba(22, 41, 28, 0.14)';
-        ctx.fillRect(0, 0, w, boundaryY);
-        ctx.strokeStyle = 'rgba(243, 218, 158, 0.58)';
-        ctx.lineWidth = Math.max(1.5, w * 0.0022);
-        ctx.beginPath();
-        ctx.moveTo(0, boundaryY);
-        ctx.lineTo(w, boundaryY);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(243, 218, 158, 0.86)';
-        ctx.fillRect(0, boundaryY, stripeW, h - boundaryY);
       }
+      if (y1 < h - 2) {
+        ctx.fillStyle = 'rgba(22, 41, 28, 0.11)';
+        ctx.fillRect(0, y1, w, h - y1);
+        ctx.strokeStyle = 'rgba(243, 218, 158, 0.45)';
+        ctx.lineWidth = Math.max(1.2, w * 0.0018);
+        ctx.beginPath();
+        ctx.moveTo(0, y1);
+        ctx.lineTo(w, y1);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(243, 218, 158, 0.86)';
+      ctx.fillRect(0, y0, stripeW, Math.max(4, y1 - y0));
       ctx.restore();
     }
 
@@ -453,7 +497,13 @@ export class SheetMusicViewer {
   setZoom(nextScale, pivotX = null, pivotY = null) {
     const clamped = Math.max(1, Math.min(3.5, nextScale));
     if (clamped <= 1.02) {
-      this.resetZoom(true);
+      this.scale = 1;
+      this.tx = 0;
+      this.ty = 0;
+      this.frameEl.classList.remove('is-slice-animating');
+      this.applyTransform();
+      this.drawHighlights();
+      if (this.onZoomChange) this.onZoomChange(this.scale);
       return;
     }
 
@@ -467,8 +517,10 @@ export class SheetMusicViewer {
     }
 
     this.scale = clamped;
+    this.frameEl.classList.remove('is-slice-animating');
     this.clampTranslation();
     this.applyTransform();
+    this.drawHighlights();
     if (this.onZoomChange) this.onZoomChange(this.scale);
   }
 
@@ -484,7 +536,8 @@ export class SheetMusicViewer {
     this.scale = 1;
     this.tx = 0;
     this.ty = 0;
-    this.applySliceFraming(false);
+    this.frameEl.classList.remove('is-slice-animating');
+    this.applyTransform();
     this.drawHighlights();
     if (notify && this.onZoomChange) this.onZoomChange(this.scale);
   }
@@ -495,6 +548,14 @@ export class SheetMusicViewer {
       this.ty = 0;
       return;
     }
+    if (this.isPaginationMode) {
+      const { availW, availH, pageW, pageH } = this.getAvailableViewportMetrics();
+      const maxX = Math.max(0, (pageW * this.scale - availW) / 2);
+      const maxY = Math.max(0, (pageH * this.scale - availH) / 2);
+      this.tx = Math.max(-maxX, Math.min(maxX, this.tx));
+      this.ty = Math.max(-maxY, Math.min(maxY, this.ty));
+      return;
+    }
     const maxX = (this.frameEl.clientWidth * (this.scale - 1)) / 2 + 40;
     const maxY = (this.frameEl.clientHeight * (this.scale - 1)) / 2 + 180;
     this.tx = Math.max(-maxX, Math.min(maxX, this.tx));
@@ -502,15 +563,8 @@ export class SheetMusicViewer {
   }
 
   applyTransform() {
-    const manualZoom = this.scale > 1.02;
-    const effScale = manualZoom ? this.scale : this.sliceScale;
-    const effTx = manualZoom ? this.tx : 0;
-    const effTy = manualZoom ? this.ty : this.sliceTy;
-    if (manualZoom) {
-      this.frameEl.classList.remove('is-slice-animating');
-    }
-    this.frameEl.style.transform = `translate3d(${effTx}px, ${effTy}px, 0) scale(${effScale})`;
-    this.stageEl.classList.toggle('is-zoomed', manualZoom);
+    this.frameEl.style.transform = `translate3d(${this.tx}px, ${this.ty}px, 0) scale(${this.scale})`;
+    this.stageEl.classList.toggle('is-zoomed', !this.isPaginationMode && this.scale > 1.02);
   }
 
   clientToNormalized(clientX, clientY) {
@@ -549,6 +603,8 @@ export class SheetMusicViewer {
       };
       this.movedDuringTap = false;
       this.longPressFired = false;
+      this.didPinchInGesture = false;
+      this.didManualPanInGesture = false;
 
       // Schedule long-press (jump playhead to note!)
       this.clearLongPress();
@@ -580,7 +636,11 @@ export class SheetMusicViewer {
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       const midX = (p1.x + p2.x) / 2;
       const midY = (p1.y + p2.y) / 2;
+      this.didPinchInGesture = true;
       this.setZoom(this.pinchStartScale * (dist / this.pinchStartDist), midX, midY);
+      if (this.isPaginationMode && this.onPaginationZoomPinchUpdate) {
+        this.onPaginationZoomPinchUpdate(this.scale);
+      }
       this.movedDuringTap = true;
       return;
     }
@@ -588,11 +648,14 @@ export class SheetMusicViewer {
     if (this.pointers.size === 1 && this.dragStart) {
       const dx = e.clientX - this.dragStart.x;
       const dy = e.clientY - this.dragStart.y;
-      if (Math.hypot(dx, dy) > 8) {
+      const slop = this.isPaginationMode ? 14 : 8;
+      if (Math.hypot(dx, dy) > slop) {
         this.movedDuringTap = true;
         this.clearLongPress();
       }
-      if (this.scale > 1.02) {
+      if (this.scale > 1.02 && (!this.isPaginationMode || this.movedDuringTap)) {
+        this.didManualPanInGesture = true;
+        this.frameEl.classList.remove('is-slice-animating');
         this.tx = this.dragStart.tx + dx;
         this.ty = this.dragStart.ty + dy;
         this.clampTranslation();
@@ -617,17 +680,30 @@ export class SheetMusicViewer {
       const shiftKey = this.dragStart.shiftKey;
       this.dragStart = null;
 
-      // Horizontal swipe page turn when not zoomed
-      if (this.scale <= 1.02 && elapsed < 520 && Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+      // If user pinched or panned in Tap-to-Paginate mode, recompute dynamic windows around their
+      // new focus & zoom while keeping their visual framing intact until their next tap!
+      if (this.isPaginationMode && (this.didPinchInGesture || this.didManualPanInGesture)) {
+        const persistZoom = this.didPinchInGesture;
+        this.didPinchInGesture = false;
+        this.didManualPanInGesture = false;
+        const focus = this.getCurrentNormalizedFocus();
+        if (this.onPaginationCameraSettled) {
+          this.onPaginationCameraSettled(this.scale, focus.focusX, focus.focusY, persistZoom);
+        }
+        return;
+      }
+
+      // Horizontal swipe page turn when not zoomed (disabled in single-carol Tap Flow so user stays on carol)
+      if (!this.isPaginationMode && this.scale <= 1.02 && elapsed < 520 && Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.45) {
         this.onSwipePage(dx < 0 ? 1 : -1);
         return;
       }
 
       // Single / double tap when finger didn't drag and long-press didn't already trigger
       if (!this.movedDuringTap && !this.longPressFired) {
-        // In Tap-to-Paginate mode (when not manually zoomed), fire single taps immediately (0 ms delay!)
+        // In Tap-to-Paginate mode, fire single taps immediately (0 ms delay!) at ANY zoom level
         // across both the sheet music and surrounding stage margins.
-        if (this.isPaginationMode && this.scale <= 1.02) {
+        if (this.isPaginationMode) {
           this.lastTapTime = 0;
           this.lastTapPos = null;
           if (shiftKey) {

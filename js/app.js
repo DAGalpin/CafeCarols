@@ -11,15 +11,18 @@ import {
   tonicMidiNote,
 } from './musicTheory.js';
 import {
-  PAGE_VIEW_SLICES,
-  PAGINATION_VIEW_MODES,
-  alignStepIndex,
-  buildPaginationSequence,
-  findStepIndexForPage,
+  MAX_PAGINATION_ZOOM,
+  MIN_PAGINATION_ZOOM,
+  PHONE_DEFAULT_ZOOM,
+  buildCarolPaginationSequence,
+  clampPaginationZoom,
+  defaultZoomForViewport,
+  findNearestStepIndex,
   formatStepContextLabel,
+  formatStepPositionLabel,
   formatStepPreviewLabel,
-  nextStepIndex,
-  sliceLabel,
+  nextStepInCarol,
+  stepZoomPreset,
   tapDirectionForNormalizedX,
 } from './paginationEngine.js';
 import {
@@ -99,6 +102,12 @@ class CafeCarolersWebApp {
     this.isPaginationMode = false;
     this.paginationSteps = [];
     this.paginationStepIndex = 0;
+    this.paginationPassNumber = 1;
+    this.paginationViewportW = typeof window !== 'undefined' ? Math.max(320, window.innerWidth - 20) : 395;
+    this.paginationViewportH = typeof window !== 'undefined' ? Math.max(320, window.innerHeight - 130) : 680;
+    this.paginationZoom = this.prefs.paginationZoom != null
+      ? clampPaginationZoom(this.prefs.paginationZoom)
+      : defaultZoomForViewport(this.paginationViewportW, this.paginationViewportH);
     this.tapCueTimer = null;
     this.searchQuery = '';
     this.selectedKeyFilter = null; // semitone or null
@@ -126,7 +135,7 @@ class CafeCarolersWebApp {
       synthTimbre: 'WARM_PIANO',
       baseOctave: 4,
       keyboardWhiteKeyWidthPx: DEFAULT_WHITE_KEY_WIDTH_PX,
-      paginationViewMode: PAGINATION_VIEW_MODES.FULL_PAGE,
+      paginationZoom: null,
     };
     try {
       const raw = localStorage.getItem(STORAGE_PREFS_KEY);
@@ -219,8 +228,9 @@ class CafeCarolersWebApp {
       flowContextBadge: q('flow-context-badge'),
       flowTapHint: q('flow-tap-hint'),
       flowNextPreview: q('flow-next-preview'),
-      btnFlowModeFull: q('btn-flow-mode-full'),
-      btnFlowModeHalf: q('btn-flow-mode-half'),
+      btnFlowZoomOut: q('btn-flow-zoom-out'),
+      btnFlowZoomToggle: q('btn-flow-zoom-toggle'),
+      btnFlowZoomIn: q('btn-flow-zoom-in'),
       btnFlowNext: q('btn-flow-next'),
       btnFlowClose: q('btn-flow-close'),
 
@@ -302,10 +312,12 @@ class CafeCarolersWebApp {
       onNoteTap: (pageIndex, nx, ny) => this.handleNoteTap(pageIndex, nx, ny),
       onNoteLongPress: (pageIndex, nx, ny) => this.handleNoteLongPress(pageIndex, nx, ny),
       onPaginationTap: (nx) => this.handlePaginationTap(nx),
+      onPaginationViewportChanged: (w, h) => this.handlePaginationViewportChanged(w, h),
+      onPaginationZoomPinchUpdate: (newZoom) => this.handlePaginationZoomPinchUpdate(newZoom),
+      onPaginationCameraSettled: (finalZoom, fx, fy, persistZoom) =>
+        this.handlePaginationCameraSettled(finalZoom, fx, fy, persistZoom),
       onSwipePage: (delta) => {
-        if (this.isPaginationMode) {
-          this.stepPagination(delta);
-        } else {
+        if (!this.isPaginationMode) {
           this.goToPage(this.currentPageIndex + delta);
         }
       },
@@ -515,8 +527,9 @@ class CafeCarolersWebApp {
     this.el.btnTogglePaginate.addEventListener('click', () => this.togglePaginationMode());
     this.el.btnFlowPrev.addEventListener('click', () => this.stepPagination(-1));
     this.el.btnFlowNext.addEventListener('click', () => this.stepPagination(+1));
-    this.el.btnFlowModeFull.addEventListener('click', () => this.setPaginationViewMode(PAGINATION_VIEW_MODES.FULL_PAGE));
-    this.el.btnFlowModeHalf.addEventListener('click', () => this.setPaginationViewMode(PAGINATION_VIEW_MODES.HALF_PAGE));
+    this.el.btnFlowZoomOut.addEventListener('click', () => this.stepPaginationZoom(-1));
+    this.el.btnFlowZoomToggle.addEventListener('click', () => this.togglePaginationDefaultZoom());
+    this.el.btnFlowZoomIn.addEventListener('click', () => this.stepPaginationZoom(+1));
     this.el.btnFlowClose.addEventListener('click', () => this.closePaginationMode());
 
     this.el.btnToggleThumb.addEventListener('click', () => this.toggleThumbBar());
@@ -818,10 +831,17 @@ class CafeCarolersWebApp {
     this.currentCarol = this.findCarolForPage(clamped);
     this.isKeyPickerExpanded = false;
 
-    if (this.paginationSteps.length && !fromPaginationStep) {
-      const currentStep = this.paginationSteps[this.paginationStepIndex];
-      if (forceNewCarol || !currentStep || currentStep.pageIndex !== clamped) {
-        this.paginationStepIndex = findStepIndexForPage(this.paginationSteps, clamped);
+    if (!fromPaginationStep) {
+      const currentStep = this.getCurrentPaginationStep();
+      const sameCarolScope = this.currentCarol
+        ? currentStep?.carolId === this.currentCarol.id
+        : Boolean(currentStep && !currentStep.carolId && currentStep.pageIndex === clamped);
+      if (forceNewCarol || !sameCarolScope || !this.paginationSteps.length) {
+        this.paginationPassNumber = 1;
+        this.rebuildPaginationSequence({ preservePosition: false, applyCamera: false });
+      } else if (!currentStep || currentStep.pageIndex !== clamped) {
+        const firstOnPage = this.paginationSteps.findIndex((s) => s.pageIndex === clamped);
+        this.paginationStepIndex = firstOnPage >= 0 ? firstOnPage : 0;
       }
     }
 
@@ -841,8 +861,10 @@ class CafeCarolersWebApp {
       : null;
     this.practiceEngine.loadScore(score);
 
-    // Render sheet image or PDF page, syncing active half-page slice framing cleanly
-    this.viewer.setPageViewSlice(this.getActivePageSlice(), { animate: false });
+    // Render sheet image or PDF page, snapping camera cleanly to active pagination window
+    if (this.isPaginationMode) {
+      this.viewer.setPaginationCamera(this.getCurrentPaginationStep(), this.paginationZoom, { animate: false });
+    }
     this.viewer.showPage(clamped);
 
     // Update detected key + auto-play logic
@@ -1061,34 +1083,56 @@ class CafeCarolersWebApp {
     this.syncThumbBarState({ scrollFilmstrip: false });
   }
 
-  // --- Tap-to-Paginate Repeat-Aware Performance Flow ---
-
-  getPaginationViewMode() {
-    return this.prefs.paginationViewMode === PAGINATION_VIEW_MODES.HALF_PAGE
-      ? PAGINATION_VIEW_MODES.HALF_PAGE
-      : PAGINATION_VIEW_MODES.FULL_PAGE;
-  }
+  // --- Single-Carol Repeat-Aware Dynamic Tap-to-Paginate Flow ---
 
   getCurrentPaginationStep() {
     return this.paginationSteps[this.paginationStepIndex] || null;
   }
 
-  getActivePageSlice() {
-    if (!this.isPaginationMode) return PAGE_VIEW_SLICES.FULL;
-    return this.getCurrentPaginationStep()?.slice || PAGE_VIEW_SLICES.FULL;
+  getEffectivePaginationZoom() {
+    return this.prefs.paginationZoom != null
+      ? clampPaginationZoom(this.prefs.paginationZoom)
+      : defaultZoomForViewport(this.paginationViewportW, this.paginationViewportH);
   }
 
-  rebuildPaginationSequence({ preservePosition = true } = {}) {
+  rebuildPaginationSequence({ preservePosition = true, applyCamera = true, animateCamera = false } = {}) {
     if (!this.doc) {
       this.paginationSteps = [];
       this.paginationStepIndex = 0;
       return;
     }
     const prevStep = preservePosition ? this.getCurrentPaginationStep() : null;
-    const scores = this.doc.isBundledDefault ? this.scoresByCarolId : new Map();
-    this.paginationSteps = buildPaginationSequence(this.doc, scores, this.getPaginationViewMode());
-    this.paginationStepIndex = alignStepIndex(this.paginationSteps, this.currentPageIndex, prevStep);
-    this.viewer.setPageViewSlice(this.getActivePageSlice(), { animate: false });
+    const score = this.doc.isBundledDefault && this.currentCarol
+      ? (this.scoresByCarolId.get(this.currentCarol.id) || null)
+      : null;
+    this.paginationSteps = buildCarolPaginationSequence({
+      carol: this.currentCarol,
+      fallbackPageIndex: this.currentPageIndex,
+      score,
+      zoom: this.paginationZoom,
+      viewportWidth: this.paginationViewportW,
+      viewportHeight: this.paginationViewportH,
+    });
+
+    if (preservePosition && prevStep && prevStep.carolId === (this.currentCarol?.id || null)) {
+      this.paginationStepIndex = findNearestStepIndex(
+        this.paginationSteps,
+        this.currentPageIndex,
+        prevStep.focusX,
+        prevStep.focusY,
+        prevStep.sectionLabel
+      );
+    } else {
+      const firstOnPage = this.paginationSteps.findIndex((s) => s.pageIndex === this.currentPageIndex);
+      this.paginationStepIndex = firstOnPage >= 0 ? firstOnPage : 0;
+    }
+
+    if (applyCamera && this.isPaginationMode) {
+      this.viewer.setPaginationCamera(this.getCurrentPaginationStep(), this.paginationZoom, {
+        animate: animateCamera,
+      });
+    }
+    this.renderHeader();
     this.renderPaginationBar();
   }
 
@@ -1103,23 +1147,24 @@ class CafeCarolersWebApp {
     this.isPianoPopupOpen = false;
     this.isPracticePanelOpen = false;
     this.piano.releaseAllPointers();
-
-    const scores = this.doc.isBundledDefault ? this.scoresByCarolId : new Map();
-    this.paginationSteps = buildPaginationSequence(this.doc, scores, this.getPaginationViewMode());
-    this.paginationStepIndex = findStepIndexForPage(this.paginationSteps, this.currentPageIndex);
+    this.paginationPassNumber = 1;
 
     this.viewer.setPaginationMode(true);
+    this.renderOverlayVisibility();
+
+    const { availW, availH } = this.viewer.getAvailableViewportMetrics();
+    this.paginationViewportW = availW;
+    this.paginationViewportH = availH;
+    this.paginationZoom = this.getEffectivePaginationZoom();
+    this.rebuildPaginationSequence({ preservePosition: false, applyCamera: true, animateCamera: false });
+
     const aligned = this.getCurrentPaginationStep();
     if (aligned && aligned.pageIndex !== this.currentPageIndex) {
       this.goToPage(aligned.pageIndex, { triggerAutoPlay: false, fromPaginationStep: true });
-    } else {
-      this.viewer.setPageViewSlice(this.getActivePageSlice(), { animate: true });
-      this.renderHeader();
-      this.renderOverlayVisibility();
-      this.renderPaginationBar();
     }
     this.syncWakeLock();
-    this.showToast('Tap Flow ON • Tap right for next, left for back');
+    const zoomPct = Math.round(this.paginationZoom * 100);
+    this.showToast(`Tap Flow ON (${zoomPct}%) • Pinch to adjust window`);
   }
 
   closePaginationMode() {
@@ -1127,23 +1172,87 @@ class CafeCarolersWebApp {
     this.isPaginationMode = false;
     this.clearPaginationCue();
     this.viewer.setPaginationMode(false);
-    this.viewer.setPageViewSlice(PAGE_VIEW_SLICES.FULL, { animate: false });
     this.renderHeader();
     this.renderOverlayVisibility();
     this.syncWakeLock();
   }
 
-  setPaginationViewMode(mode) {
-    const valid = mode === PAGINATION_VIEW_MODES.HALF_PAGE
-      ? PAGINATION_VIEW_MODES.HALF_PAGE
-      : PAGINATION_VIEW_MODES.FULL_PAGE;
-    if (this.prefs.paginationViewMode === valid) return;
-    this.prefs.paginationViewMode = valid;
-    this.savePrefs();
-    this.rebuildPaginationSequence({ preservePosition: true });
-    if (this.isPaginationMode) {
-      this.viewer.setPageViewSlice(this.getActivePageSlice(), { animate: true });
+  handlePaginationViewportChanged(width, height) {
+    if (width <= 10 || height <= 10) return;
+    this.paginationViewportW = width;
+    this.paginationViewportH = height;
+    if (this.prefs.paginationZoom == null) {
+      this.paginationZoom = defaultZoomForViewport(width, height);
     }
+    if (this.doc) {
+      this.rebuildPaginationSequence({
+        preservePosition: true,
+        applyCamera: this.isPaginationMode,
+        animateCamera: false,
+      });
+    }
+  }
+
+  handlePaginationZoomPinchUpdate(newZoom) {
+    this.paginationZoom = clampPaginationZoom(newZoom);
+    this.renderPaginationBar();
+  }
+
+  handlePaginationCameraSettled(finalZoom, focusX, focusY, persistZoom) {
+    const clamped = clampPaginationZoom(finalZoom);
+    this.paginationZoom = clamped;
+    if (persistZoom) {
+      this.prefs.paginationZoom = clamped;
+      this.savePrefs();
+    }
+    if (!this.doc) return;
+    const prevStep = this.getCurrentPaginationStep();
+    const score = this.doc.isBundledDefault && this.currentCarol
+      ? (this.scoresByCarolId.get(this.currentCarol.id) || null)
+      : null;
+    this.paginationSteps = buildCarolPaginationSequence({
+      carol: this.currentCarol,
+      fallbackPageIndex: this.currentPageIndex,
+      score,
+      zoom: clamped,
+      viewportWidth: this.paginationViewportW,
+      viewportHeight: this.paginationViewportH,
+    });
+    this.paginationStepIndex = findNearestStepIndex(
+      this.paginationSteps,
+      this.currentPageIndex,
+      focusX,
+      focusY,
+      prevStep?.sectionLabel || null
+    );
+    // Do NOT snap camera back after pinch/pan — keep user's exact view intact until their next tap!
+    this.viewer.activePaginationStep = this.getCurrentPaginationStep();
+    this.viewer.paginationZoom = clamped;
+    this.viewer.drawHighlights();
+    this.renderHeader();
+    this.renderPaginationBar();
+  }
+
+  stepPaginationZoom(delta) {
+    const nextZoom = stepZoomPreset(this.paginationZoom, delta);
+    this.applyExplicitPaginationZoom(nextZoom);
+  }
+
+  togglePaginationDefaultZoom() {
+    const nextZoom = this.paginationZoom > 1.25 ? MIN_PAGINATION_ZOOM : PHONE_DEFAULT_ZOOM;
+    this.applyExplicitPaginationZoom(nextZoom);
+  }
+
+  applyExplicitPaginationZoom(targetZoom) {
+    const clamped = clampPaginationZoom(targetZoom);
+    this.paginationZoom = clamped;
+    this.prefs.paginationZoom = clamped;
+    this.savePrefs();
+    this.rebuildPaginationSequence({
+      preservePosition: true,
+      applyCamera: this.isPaginationMode,
+      animateCamera: true,
+    });
   }
 
   handleDirectionalStep(delta) {
@@ -1162,30 +1271,40 @@ class CafeCarolersWebApp {
 
   stepPagination(delta) {
     if (!this.paginationSteps.length) return;
-    const targetIdx = nextStepIndex(this.paginationStepIndex, delta, this.paginationSteps.length);
-    if (targetIdx === null) {
-      this.showToast(delta > 0 ? 'End of songbook' : 'Start of songbook');
+    const transition = nextStepInCarol(
+      this.paginationStepIndex,
+      this.paginationPassNumber,
+      delta,
+      this.paginationSteps.length
+    );
+    if (!transition) {
+      this.showToast('Start of carol');
       return;
     }
 
-    const targetStep = this.paginationSteps[targetIdx];
-    this.paginationStepIndex = targetIdx;
-    const isForwardRepeatJump = delta > 0 && targetStep.isRepeatJump;
+    const targetStep = this.paginationSteps[transition.stepIndex];
+    this.paginationStepIndex = transition.stepIndex;
+    this.paginationPassNumber = transition.passNumber;
+    const isForwardRepeatJump = transition.wrappedToStart || (delta > 0 && targetStep.isRepeatJump);
 
     let cueLabel = `p.${targetStep.pageIndex + 1}`;
-    if (isForwardRepeatJump) {
-      cueLabel = `↩ Repeat • p.${targetStep.pageIndex + 1}`;
+    if (transition.wrappedToStart) {
+      cueLabel = `↻ Repeat Carol • Pass ${transition.passNumber}`;
+    } else if (delta > 0 && targetStep.isRepeatJump) {
+      const pos = formatStepPositionLabel(targetStep);
+      cueLabel = `↩ Repeat • ${pos || `p.${targetStep.pageIndex + 1}`}`;
     } else if (targetStep.sectionLabel) {
       cueLabel = targetStep.sectionLabel;
-    } else if (targetStep.slice !== PAGE_VIEW_SLICES.FULL) {
-      cueLabel = sliceLabel(targetStep.slice);
+    } else {
+      const pos = formatStepPositionLabel(targetStep);
+      if (pos) cueLabel = pos;
     }
     this.flashPaginationCue(delta >= 0 ? 1 : -1, isForwardRepeatJump, cueLabel);
 
     if (targetStep.pageIndex !== this.currentPageIndex) {
-      this.goToPage(targetStep.pageIndex, { triggerAutoPlay: true, fromPaginationStep: true });
+      this.goToPage(targetStep.pageIndex, { triggerAutoPlay: false, fromPaginationStep: true });
     } else {
-      this.viewer.setPageViewSlice(targetStep.slice, { animate: true });
+      this.viewer.setPaginationCamera(targetStep, this.paginationZoom, { animate: true });
       this.renderHeader();
       this.renderPaginationBar();
     }
@@ -1219,23 +1338,30 @@ class CafeCarolersWebApp {
 
   renderPaginationBar() {
     const step = this.getCurrentPaginationStep();
-    const prevStep = this.paginationSteps[this.paginationStepIndex - 1] || null;
-    const nextStep = this.paginationSteps[this.paginationStepIndex + 1] || null;
-    const mode = this.getPaginationViewMode();
+    const canBack = Boolean(this.paginationSteps.length && (this.paginationStepIndex > 0 || this.paginationPassNumber > 1));
+    const willWrap = Boolean(this.paginationSteps.length && this.paginationStepIndex >= this.paginationSteps.length - 1);
+    const nextStep = this.paginationSteps.length
+      ? (willWrap ? this.paginationSteps[0] : this.paginationSteps[this.paginationStepIndex + 1])
+      : null;
 
-    this.el.btnFlowModeFull.classList.toggle('is-active', mode === PAGINATION_VIEW_MODES.FULL_PAGE);
-    this.el.btnFlowModeHalf.classList.toggle('is-active', mode === PAGINATION_VIEW_MODES.HALF_PAGE);
-    this.el.btnFlowPrev.disabled = !prevStep;
-    this.el.btnFlowNext.disabled = !nextStep;
+    this.el.btnFlowPrev.disabled = !canBack;
+    this.el.btnFlowNext.disabled = !step;
 
-    const nextIsRepeat = Boolean(nextStep?.isRepeatJump);
+    const zoomPct = Math.round(this.paginationZoom * 100);
+    this.el.btnFlowZoomToggle.textContent = `${zoomPct}%`;
+    this.el.btnFlowZoomToggle.classList.toggle('is-magnified', this.paginationZoom > 1.08);
+    this.el.btnFlowZoomOut.disabled = this.paginationZoom <= MIN_PAGINATION_ZOOM + 0.04;
+    this.el.btnFlowZoomIn.disabled = this.paginationZoom >= MAX_PAGINATION_ZOOM - 0.04;
+
+    const nextIsRepeat = willWrap || Boolean(nextStep?.isRepeatJump);
     this.el.btnFlowNext.classList.toggle('flow-step-btn--repeat', nextIsRepeat);
 
     if (!step) return;
 
-    this.el.flowStepCounter.textContent = step.carolStepCount > 1
-      ? `${step.carolStepNumber}/${step.carolStepCount}`
-      : `p.${step.pageIndex + 1}`;
+    const baseCounter = `${step.carolStepNumber}/${step.carolStepCount}`;
+    this.el.flowStepCounter.textContent = this.paginationPassNumber > 1
+      ? `${baseCounter} • ×${this.paginationPassNumber}`
+      : baseCounter;
 
     const ctxLabel = formatStepContextLabel(step);
     const isRepeatCtx = step.isRepeatJump || (step.sectionLabel || '').toLowerCase() === 'repeat';
@@ -1251,12 +1377,15 @@ class CafeCarolersWebApp {
       this.el.flowTapHint.classList.add('is-hidden');
     } else {
       this.el.flowContextBadge.classList.add('is-hidden');
+      this.el.flowTapHint.textContent = 'Loops carol';
       this.el.flowTapHint.classList.remove('is-hidden');
     }
 
-    this.el.flowNextPreview.textContent = nextStep
-      ? `Next: ${formatStepPreviewLabel(nextStep, step.carolId)}`
-      : 'End of songbook';
+    this.el.flowNextPreview.textContent = willWrap
+      ? 'Next: ↻ Repeat Carol'
+      : nextStep
+        ? `Next: ${formatStepPreviewLabel(nextStep, step.pageIndex)}`
+        : 'Tap right → next';
     this.el.flowNextPreview.classList.toggle('is-repeat', nextIsRepeat);
   }
 
@@ -1641,10 +1770,10 @@ class CafeCarolersWebApp {
     this.el.pageSubtitle.textContent = `${songPrefix}p.${this.currentPageIndex + 1}/${total}`;
 
     const atStart = this.isPaginationMode
-      ? this.paginationStepIndex <= 0
+      ? !(this.paginationSteps.length && (this.paginationStepIndex > 0 || this.paginationPassNumber > 1))
       : this.currentPageIndex <= 0;
     const atEnd = this.isPaginationMode
-      ? this.paginationStepIndex >= this.paginationSteps.length - 1
+      ? !this.paginationSteps.length
       : this.currentPageIndex >= total - 1;
     this.el.btnPrevPage.disabled = atStart;
     this.el.btnNextPage.disabled = atEnd;
@@ -1746,7 +1875,7 @@ class CafeCarolersWebApp {
 
     if (showPaginationBar) {
       this.renderPaginationBar();
-      this.viewer.applySliceFraming(false);
+      this.viewer.applyPaginationCamera(false);
     }
   }
 

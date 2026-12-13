@@ -1,167 +1,338 @@
 /**
- * Pure, deterministic repeat-aware pagination engine mirroring Android's ScorePaginationEngine.kt.
+ * Pure, deterministic single-carol repeat-aware dynamic pagination engine mirroring
+ * Android's ScorePaginationEngine.kt.
  *
- * Builds an unfolded performance step list across the songbook PDF in either:
- * - FULL_PAGE: One full page per tap, honoring cross-page repeats & 1st/2nd endings.
- * - HALF_PAGE: Top-Half / Bottom-Half reading bands per page, honoring both cross-page
- *   and intra-page repeats while automatically skipping blank printing spacer pages.
+ * Scopes strictly to the active carol (looping seamlessly back to the start on repeat when
+ * tapping past the end) and dynamically computes musical reading windows for ANY user zoom
+ * level (1.0x..3.5x) and viewport aspect ratio:
+ * - Phone default (~200%): walks system-by-system left-to-right across overlapping measure panes,
+ *   jumping directly to written repeats & 1st/2nd endings.
+ * - Landscape zoomed: packs complete musical systems into vertical bands with zero cut staves.
+ * - Tablet/Desktop 100% fit: frames complete pages with cross-page repeat support.
  */
 
-export const PAGINATION_VIEW_MODES = Object.freeze({
-  FULL_PAGE: 'FULL_PAGE',
-  HALF_PAGE: 'HALF_PAGE',
-});
+export const MIN_PAGINATION_ZOOM = 1.0;
+export const MAX_PAGINATION_ZOOM = 3.5;
+export const PHONE_DEFAULT_ZOOM = 2.0;
+export const TABLET_DEFAULT_ZOOM = 1.0;
+export const DEFAULT_PAGE_ASPECT = 612 / 792;
+export const ZOOM_PRESETS = Object.freeze([1.0, 1.5, 2.0, 2.5, 3.0]);
 
-export const PAGE_VIEW_SLICES = Object.freeze({
-  FULL: 'FULL',
-  TOP: 'TOP',
-  BOTTOM: 'BOTTOM',
-});
+export function clampPaginationZoom(zoom) {
+  const n = Number(zoom);
+  if (!Number.isFinite(n)) return TABLET_DEFAULT_ZOOM;
+  return Math.max(MIN_PAGINATION_ZOOM, Math.min(MAX_PAGINATION_ZOOM, n));
+}
 
-const SLICE_LABELS = Object.freeze({
-  [PAGE_VIEW_SLICES.FULL]: 'Full Page',
-  [PAGE_VIEW_SLICES.TOP]: 'Top Half',
-  [PAGE_VIEW_SLICES.BOTTOM]: 'Bottom Half',
-});
+export function defaultZoomForViewport(viewportWidth, viewportHeight) {
+  const shortest = Math.min(viewportWidth || 0, viewportHeight || 0);
+  return shortest >= 1 && shortest < 600 ? PHONE_DEFAULT_ZOOM : TABLET_DEFAULT_ZOOM;
+}
 
-export function sliceLabel(slice) {
-  return SLICE_LABELS[slice] || 'Full Page';
+export function stepZoomPreset(currentZoom, delta) {
+  const clamped = clampPaginationZoom(currentZoom);
+  if (delta > 0) {
+    return ZOOM_PRESETS.find((z) => z > clamped + 0.08) ?? ZOOM_PRESETS[ZOOM_PRESETS.length - 1];
+  }
+  for (let i = ZOOM_PRESETS.length - 1; i >= 0; i--) {
+    if (ZOOM_PRESETS[i] < clamped - 0.08) return ZOOM_PRESETS[i];
+  }
+  return ZOOM_PRESETS[0];
+}
+
+export function computeWindowFraction(viewportWidth, viewportHeight, zoom, pageAspect = DEFAULT_PAGE_ASPECT) {
+  if (!viewportWidth || !viewportHeight || viewportWidth <= 0 || viewportHeight <= 0) {
+    return { widthFraction: 1, heightFraction: 1 };
+  }
+  const safeZoom = clampPaginationZoom(zoom);
+  const safeAspect = pageAspect > 0.1 ? pageAspect : DEFAULT_PAGE_ASPECT;
+  let pageW;
+  let pageH;
+  if (viewportWidth / viewportHeight > safeAspect) {
+    pageH = viewportHeight;
+    pageW = viewportHeight * safeAspect;
+  } else {
+    pageW = viewportWidth;
+    pageH = viewportWidth / safeAspect;
+  }
+  return {
+    widthFraction: Math.max(0.15, Math.min(1, viewportWidth / Math.max(1, pageW * safeZoom))),
+    heightFraction: Math.max(0.15, Math.min(1, viewportHeight / Math.max(1, pageH * safeZoom))),
+  };
+}
+
+export function computeCameraTranslation(focusX, focusY, zoom, pageWidth, pageHeight, availWidth, availHeight) {
+  const safeZoom = clampPaginationZoom(zoom);
+  if (safeZoom <= 1.01) return { tx: 0, ty: 0 };
+  const scaledW = pageWidth * safeZoom;
+  const scaledH = pageHeight * safeZoom;
+  const maxTx = Math.max(0, (scaledW - availWidth) / 2);
+  const maxTy = Math.max(0, (scaledH - availHeight) / 2);
+  const rawTx = -(focusX - 0.5) * scaledW;
+  const rawTy = -(focusY - 0.5) * scaledH;
+  return {
+    tx: Math.max(-maxTx, Math.min(maxTx, rawTx)),
+    ty: Math.max(-maxTy, Math.min(maxTy, rawTy)),
+  };
+}
+
+export function computeFocusFromTranslation(tx, ty, zoom, pageWidth, pageHeight) {
+  const safeZoom = clampPaginationZoom(zoom);
+  const scaledW = Math.max(1, pageWidth * safeZoom);
+  const scaledH = Math.max(1, pageHeight * safeZoom);
+  return {
+    focusX: Math.max(0, Math.min(1, 0.5 - tx / scaledW)),
+    focusY: Math.max(0, Math.min(1, 0.5 - ty / scaledH)),
+  };
+}
+
+export function formatStepPositionLabel(step) {
+  if (!step || !step.highlightActiveBand) return '';
+  if (step.systemStart === step.systemEnd && step.paneCount > 1) {
+    return `Sys ${step.systemStart + 1} • ${step.paneNumber}/${step.paneCount}`;
+  }
+  if (step.systemStart === step.systemEnd) {
+    return `Sys ${step.systemStart + 1}`;
+  }
+  return `Sys ${step.systemStart + 1}–${step.systemEnd + 1}`;
 }
 
 export function formatStepContextLabel(step) {
   if (!step) return '';
   const sec = (step.sectionLabel || '').trim();
-  if (sec && step.slice !== PAGE_VIEW_SLICES.FULL) {
-    return `${sliceLabel(step.slice)} • ${sec}`;
-  }
+  const pos = formatStepPositionLabel(step);
+  if (sec && pos) return `${pos} • ${sec}`;
   if (sec) return sec;
-  if (step.slice !== PAGE_VIEW_SLICES.FULL) return sliceLabel(step.slice);
+  if (pos) return pos;
   if (step.hasInternalRepeat) return 'Repeats on page';
   return '';
 }
 
-export function formatStepPreviewLabel(step, fromCarolId) {
+export function formatStepPreviewLabel(step, fromPageIndex) {
   if (!step) return '';
   const prefix = step.isRepeatJump ? '↩ ' : '';
-  if (step.carolId && step.carolId !== fromCarolId && step.carolTitle) {
-    return `${prefix}${step.carolTitle}`;
-  }
-  const pagePart = `p.${step.pageIndex + 1}`;
-  let slicePart = pagePart;
-  if (step.slice === PAGE_VIEW_SLICES.TOP) slicePart = `${pagePart} Top`;
-  else if (step.slice === PAGE_VIEW_SLICES.BOTTOM) slicePart = `${pagePart} Bottom`;
+  const pagePart = step.pageIndex !== fromPageIndex ? `p.${step.pageIndex + 1}` : '';
+  const pos = formatStepPositionLabel(step);
+  let locPart;
+  if (pagePart && pos) locPart = `${pagePart} ${pos}`;
+  else if (pagePart) locPart = pagePart;
+  else if (pos) locPart = pos;
+  else locPart = `p.${step.pageIndex + 1}`;
 
   const sec = (step.sectionLabel || '').trim();
-  return sec ? `${prefix}${slicePart} (${sec})` : `${prefix}${slicePart}`;
+  return sec ? `${prefix}${locPart} (${sec})` : `${prefix}${locPart}`;
 }
 
 export function tapDirectionForNormalizedX(nx) {
   return nx < 0.30 ? -1 : 1;
 }
 
-export function nextStepIndex(currentIndex, delta, totalSteps) {
+export function nextStepInCarol(currentIndex, passNumber, delta, totalSteps) {
   if (!totalSteps || totalSteps <= 0) return null;
-  const clamped = Math.max(0, Math.min(totalSteps - 1, currentIndex));
-  const target = clamped + delta;
-  return target >= 0 && target < totalSteps ? target : null;
-}
-
-export function findStepIndexForPage(steps, pageIndex, preferredSlice = null) {
-  if (!steps || !steps.length) return 0;
-  if (preferredSlice) {
-    const exact = steps.findIndex((s) => s.pageIndex === pageIndex && s.slice === preferredSlice);
-    if (exact >= 0) return exact;
-  }
-  const firstOnPage = steps.findIndex((s) => s.pageIndex === pageIndex);
-  if (firstOnPage >= 0) return firstOnPage;
-  const nextAfter = steps.findIndex((s) => s.pageIndex > pageIndex);
-  return nextAfter >= 0 ? nextAfter : steps.length - 1;
-}
-
-export function alignStepIndex(steps, pageIndex, previousStep = null) {
-  if (!steps || !steps.length) return 0;
-  if (previousStep && previousStep.pageIndex === pageIndex) {
-    const prevSec = (previousStep.sectionLabel || '').trim().toLowerCase();
-    if (prevSec) {
-      const matchLabel = steps.findIndex(
-        (s) => s.pageIndex === pageIndex && (s.sectionLabel || '').trim().toLowerCase() === prevSec
-      );
-      if (matchLabel >= 0) return matchLabel;
+  const safeIdx = Math.max(0, Math.min(totalSteps - 1, currentIndex));
+  const safePass = Math.max(1, passNumber || 1);
+  if (delta > 0) {
+    if (safeIdx + 1 < totalSteps) {
+      return { stepIndex: safeIdx + 1, passNumber: safePass, wrappedToStart: false, wrappedBackward: false };
     }
-    const matchSlice = steps.findIndex(
-      (s) => s.pageIndex === pageIndex && s.slice === previousStep.slice
-    );
-    if (matchSlice >= 0) return matchSlice;
+    return { stepIndex: 0, passNumber: safePass + 1, wrappedToStart: true, wrappedBackward: false };
   }
-  return findStepIndexForPage(steps, pageIndex);
+  if (delta < 0) {
+    if (safeIdx > 0) {
+      return { stepIndex: safeIdx - 1, passNumber: safePass, wrappedToStart: false, wrappedBackward: false };
+    }
+    if (safePass > 1) {
+      return { stepIndex: totalSteps - 1, passNumber: safePass - 1, wrappedToStart: false, wrappedBackward: true };
+    }
+    return null;
+  }
+  return null;
 }
 
-function computePageSplitY(notes) {
-  const byPage = new Map();
-  for (const n of notes) {
-    let arr = byPage.get(n.pageIndex);
+export function findNearestStepIndex(steps, pageIndex, focusX, focusY, preferredSectionLabel = null) {
+  if (!steps || !steps.length) return 0;
+  const onPage = steps.filter((s) => s.pageIndex === pageIndex);
+  if (!onPage.length) return 0;
+
+  let candidates = onPage;
+  const pref = (preferredSectionLabel || '').trim().toLowerCase();
+  if (pref) {
+    const matching = onPage.filter((s) => (s.sectionLabel || '').trim().toLowerCase() === pref);
+    if (matching.length) candidates = matching;
+  }
+
+  let best = candidates[0];
+  let bestDist = Infinity;
+  for (const s of candidates) {
+    const dx = s.focusX - focusX;
+    const dy = (s.focusY - focusY) * 1.35;
+    const dist = Math.hypot(dx, dy);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = s;
+    }
+  }
+  return best.stepIndex;
+}
+
+function clampCenter(value, winSize) {
+  if (winSize >= 0.999) return 0.5;
+  const half = winSize * 0.5;
+  return Math.max(half, Math.min(1 - half, value));
+}
+
+function sliceAxis(a0, a1, winSize) {
+  if (winSize >= 0.92) return [0.5];
+  if (a1 - a0 <= winSize - 0.01) {
+    return [clampCenter(0.5 * (a0 + a1), winSize)];
+  }
+  const minOverlap = Math.min(0.06, winSize * 0.14);
+  const stepMax = Math.max(0.12, winSize - minOverlap);
+  const span = a1 - a0;
+  const panes = Math.max(2, Math.ceil((span - winSize) / stepMax) + 1);
+  const startC = clampCenter(a0 + winSize * 0.5, winSize);
+  const endC = clampCenter(a1 - winSize * 0.5, winSize);
+  if (endC <= startC + 0.03) {
+    return [0.5 * (startC + endC)];
+  }
+  const out = [];
+  for (let i = 0; i < panes; i++) {
+    out.push(startC + ((endC - startC) * i) / (panes - 1));
+  }
+  return out;
+}
+
+function boxFitsInsideWindow(x0, x1, y0, y1, cx, cy, winW, winH, pad = 0.02) {
+  return (
+    x0 >= cx - winW * 0.5 - pad &&
+    x1 <= cx + winW * 0.5 + pad &&
+    y0 >= cy - winH * 0.5 - pad &&
+    y1 <= cy + winH * 0.5 + pad
+  );
+}
+
+function detectPageSystems(pageNotes) {
+  const colsMap = new Map();
+  for (const n of pageNotes) {
+    const key = Math.round(n.startBeat * 100);
+    let arr = colsMap.get(key);
     if (!arr) {
       arr = [];
-      byPage.set(n.pageIndex, arr);
+      colsMap.set(key, arr);
     }
-    arr.push(n.ny);
+    arr.push(n);
   }
-  const result = new Map();
-  for (const [pageIdx, ys] of byPage.entries()) {
+  const orderedKeys = Array.from(colsMap.keys()).sort((a, b) => a - b);
+  const groups = [];
+  let cur = [];
+  let prevX = -1;
+
+  for (const k of orderedKeys) {
+    const col = colsMap.get(k);
+    let sumX = 0;
+    for (const n of col) sumX += n.nx;
+    const cx = sumX / col.length;
+    if (cur.length && cx < prevX - 0.22) {
+      groups.push(cur);
+      cur = [];
+    }
+    cur.push(...col);
+    prevX = cx;
+  }
+  if (cur.length) groups.push(cur);
+
+  return groups.map((ns, idx) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const y of ys) {
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
+    for (const n of ns) {
+      if (n.nx < minX) minX = n.nx;
+      if (n.nx > maxX) maxX = n.nx;
+      if (n.ny < minY) minY = n.ny;
+      if (n.ny > maxY) maxY = n.ny;
     }
-    result.set(pageIdx, maxY - minY < 0.25 ? 1.0 : 0.5 * (minY + maxY));
-  }
-  return result;
+    return {
+      sysIndex: idx,
+      x0: Math.max(0.03, minX - 0.06),
+      x1: Math.min(0.97, maxX + 0.04),
+      y0: Math.max(0.02, minY - 0.045),
+      y1: Math.min(0.98, maxY + 0.045),
+    };
+  });
 }
 
-function buildStepsForCarol(carol, score, mode) {
-  const pageRange = [];
-  for (let p = carol.startPageIndex; p <= carol.endPageIndex; p++) {
-    pageRange.push(p);
+function applyMergedLabel(prev, segLabel, visitLabel, isEndingLabel, isRepeatSeg, sawFirstEnding) {
+  if (isRepeatSeg || isEndingLabel) {
+    prev.hasInternalRepeat = true;
+  }
+  const lower = segLabel.toLowerCase();
+  if (lower.includes('1st')) {
+    if (!prev.sectionLabel) prev.sectionLabel = segLabel;
+    return true;
+  }
+  if (lower.includes('2nd')) {
+    if (sawFirstEnding) {
+      prev.sectionLabel = '';
+      prev.hasInternalRepeat = true;
+    } else {
+      prev.sectionLabel = segLabel;
+    }
+    return false;
+  }
+  if (visitLabel && !prev.sectionLabel && !prev.hasInternalRepeat) {
+    prev.sectionLabel = visitLabel;
+  }
+  return sawFirstEnding;
+}
+
+function buildFallbackGridSteps(carol, pages, winW, winH, isZoomed) {
+  const ys = sliceAxis(0.05, 0.95, winH);
+  const xs = sliceAxis(0.05, 0.95, winW);
+  const out = [];
+  for (const p of pages) {
+    ys.forEach((cy, rowIdx) => {
+      const bandY0 = Math.max(0, Math.min(1, cy - winH * 0.5));
+      const bandY1 = Math.max(0, Math.min(1, cy + winH * 0.5));
+      xs.forEach((cx, colIdx) => {
+        out.push({
+          pageIndex: p,
+          focusX: cx,
+          focusY: cy,
+          bx0: Math.max(0, cx - winW * 0.5),
+          bx1: Math.min(1, cx + winW * 0.5),
+          bandY0,
+          bandY1,
+          highlightActiveBand: isZoomed && ys.length > 1,
+          systemStart: rowIdx,
+          systemEnd: rowIdx,
+          paneNumber: colIdx + 1,
+          paneCount: xs.length,
+          sectionLabel: !carol && p === 0 ? 'Cover' : '',
+          isRepeatJump: false,
+          hasInternalRepeat: false,
+        });
+      });
+    });
+  }
+  return out;
+}
+
+function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
+  const notesByPage = new Map();
+  for (const n of score.notes) {
+    let arr = notesByPage.get(n.pageIndex);
+    if (!arr) {
+      arr = [];
+      notesByPage.set(n.pageIndex, arr);
+    }
+    arr.push(n);
+  }
+  const systemsByPage = new Map();
+  for (const [p, ns] of notesByPage.entries()) {
+    systemsByPage.set(p, detectPageSystems(ns));
   }
 
-  if (!score || !score.notes || !score.notes.length) {
-    if (mode === PAGINATION_VIEW_MODES.FULL_PAGE) {
-      return pageRange.map((p) => ({
-        pageIndex: p,
-        slice: PAGE_VIEW_SLICES.FULL,
-        carolId: carol.id,
-        carolTitle: carol.title,
-        sectionLabel: '',
-        isRepeatJump: false,
-        hasInternalRepeat: false,
-      }));
-    }
-    const out = [];
-    for (const p of pageRange) {
-      out.push({
-        pageIndex: p,
-        slice: PAGE_VIEW_SLICES.TOP,
-        carolId: carol.id,
-        carolTitle: carol.title,
-        sectionLabel: '',
-        isRepeatJump: false,
-        hasInternalRepeat: false,
-      });
-      out.push({
-        pageIndex: p,
-        slice: PAGE_VIEW_SLICES.BOTTOM,
-        carolId: carol.id,
-        carolTitle: carol.title,
-        sectionLabel: '',
-        isRepeatJump: false,
-        hasInternalRepeat: false,
-      });
-    }
-    return out;
-  }
-
-  const splitYByPage = computePageSplitY(score.notes);
   const segments = score.effectiveSegments || [];
   const steps = [];
   let sawFirstEndingOnLastStep = false;
@@ -172,82 +343,207 @@ function buildStepsForCarol(carol, score, mode) {
     );
     if (!segNotes.length) continue;
 
-    // Strictly monotonic (ascending) page & half visits within each written segment;
-    // backward repeat jumps ONLY happen across segment transitions.
+    const segLabel = (seg.label || '').trim();
+    const segLower = segLabel.toLowerCase();
+    const isEndingLabel = segLower.includes('ending');
+    const isRepeatSeg = segLower === 'repeat';
+
     const segPages = Array.from(new Set(segNotes.map((n) => n.pageIndex))).sort((a, b) => a - b);
     const segVisits = [];
 
     for (const p of segPages) {
-      if (mode === PAGINATION_VIEW_MODES.FULL_PAGE) {
-        segVisits.push({ pageIndex: p, slice: PAGE_VIEW_SLICES.FULL });
-      } else {
-        const cols = new Map();
-        for (const n of segNotes) {
-          if (n.pageIndex !== p) continue;
-          const key = Math.round(n.startBeat * 100);
-          let arr = cols.get(key);
-          if (!arr) {
-            arr = [];
-            cols.set(key, arr);
+      const pageSystems = systemsByPage.get(p) || [];
+      const pageSegNotes = segNotes.filter((n) => n.pageIndex === p);
+      const activeSystems = [];
+
+      for (const sy of pageSystems) {
+        const sn = pageSegNotes.filter((n) => n.ny >= sy.y0 - 0.02 && n.ny <= sy.y1 + 0.02);
+        if (!sn.length) continue;
+        let minX = Infinity;
+        let maxX = -Infinity;
+        for (const n of sn) {
+          if (n.nx < minX) minX = n.nx;
+          if (n.nx > maxX) maxX = n.nx;
+        }
+        activeSystems.push({
+          sy,
+          sx0: Math.max(0.03, minX - 0.06),
+          sx1: Math.min(0.97, maxX + 0.04),
+        });
+      }
+      if (!activeSystems.length) continue;
+
+      if (winW >= 0.92 && winH >= 0.92) {
+        segVisits.push({
+          pageIndex: p,
+          focusX: 0.5,
+          focusY: 0.5,
+          bx0: Math.min(...activeSystems.map((a) => a.sx0)),
+          bx1: Math.max(...activeSystems.map((a) => a.sx1)),
+          bandY0: activeSystems[0].sy.y0,
+          bandY1: activeSystems[activeSystems.length - 1].sy.y1,
+          highlightActiveBand: false,
+          systemStart: activeSystems[0].sy.sysIndex,
+          systemEnd: activeSystems[activeSystems.length - 1].sy.sysIndex,
+          paneNumber: 1,
+          paneCount: 1,
+        });
+      } else if (winW >= 0.92) {
+        let i = 0;
+        while (i < activeSystems.length) {
+          const bandStart = i;
+          const y0 = activeSystems[i].sy.y0;
+          let y1 = activeSystems[i].sy.y1;
+          let bx0 = activeSystems[i].sx0;
+          let bx1 = activeSystems[i].sx1;
+          i++;
+          while (i < activeSystems.length && activeSystems[i].sy.y1 - y0 <= winH * 0.94) {
+            y1 = activeSystems[i].sy.y1;
+            bx0 = Math.min(bx0, activeSystems[i].sx0);
+            bx1 = Math.max(bx1, activeSystems[i].sx1);
+            i++;
           }
-          arr.push(n.ny);
+          const bandEnd = i - 1;
+          const cy = clampCenter(0.5 * (y0 + y1), winH);
+          segVisits.push({
+            pageIndex: p,
+            focusX: 0.5,
+            focusY: cy,
+            bx0,
+            bx1,
+            bandY0: y0,
+            bandY1: y1,
+            highlightActiveBand: isZoomed && y1 - y0 < 0.78,
+            systemStart: activeSystems[bandStart].sy.sysIndex,
+            systemEnd: activeSystems[bandEnd].sy.sysIndex,
+            paneNumber: 1,
+            paneCount: 1,
+          });
         }
-        const colMedians = [];
-        for (const ys of cols.values()) {
-          let sum = 0;
-          for (const y of ys) sum += y;
-          colMedians.push(sum / ys.length);
+      } else {
+        for (const { sy, sx0, sx1 } of activeSystems) {
+          const xs = sliceAxis(sx0, sx1, winW);
+          const sysH = sy.y1 - sy.y0;
+          let cy;
+          if (winH > sysH + 0.08) {
+            const targetTop = Math.max(0, sy.y0 - Math.min(0.07, (winH - sysH) * 0.20));
+            cy = clampCenter(targetTop + winH * 0.5, winH);
+          } else {
+            cy = clampCenter(0.5 * (sy.y0 + sy.y1), winH);
+          }
+          xs.forEach((cx, paneIdx) => {
+            segVisits.push({
+              pageIndex: p,
+              focusX: cx,
+              focusY: cy,
+              bx0: Math.max(sx0, cx - winW * 0.5),
+              bx1: Math.min(sx1, cx + winW * 0.5),
+              bandY0: sy.y0,
+              bandY1: sy.y1,
+              highlightActiveBand: isZoomed && sysH < 0.78,
+              systemStart: sy.sysIndex,
+              systemEnd: sy.sysIndex,
+              paneNumber: paneIdx + 1,
+              paneCount: xs.length,
+            });
+          });
         }
-        const sy = splitYByPage.has(p) ? splitYByPage.get(p) : 0.50;
-        const hasTop = colMedians.some((y) => y <= sy + 0.02);
-        const hasBot = colMedians.some((y) => y > sy + 0.02);
-        if (hasTop) segVisits.push({ pageIndex: p, slice: PAGE_VIEW_SLICES.TOP });
-        if (hasBot) segVisits.push({ pageIndex: p, slice: PAGE_VIEW_SLICES.BOTTOM });
       }
     }
 
-    const segLabel = (seg.label || '').trim();
-    const segLabelLower = segLabel.toLowerCase();
-    const isEndingLabel = segLabelLower.includes('ending');
-
     for (let visitIdx = 0; visitIdx < segVisits.length; visitIdx++) {
-      const { pageIndex: p, slice: sl } = segVisits[visitIdx];
+      const v = segVisits[visitIdx];
       const visitLabel = isEndingLabel && visitIdx > 0 ? '' : segLabel;
-
       const prev = steps.length ? steps[steps.length - 1] : null;
-      if (prev && prev.pageIndex === p && prev.slice === sl) {
-        if (segLabelLower === 'repeat' || isEndingLabel) {
-          prev.hasInternalRepeat = true;
-        }
-        if (segLabelLower.includes('1st')) {
-          sawFirstEndingOnLastStep = true;
-          if (!prev.sectionLabel) prev.sectionLabel = segLabel;
-        } else if (segLabelLower.includes('2nd')) {
-          if (sawFirstEndingOnLastStep) {
-            prev.sectionLabel = '';
-            prev.hasInternalRepeat = true;
-          } else {
-            prev.sectionLabel = segLabel;
-          }
-        } else if (visitLabel && !prev.sectionLabel && !prev.hasInternalRepeat) {
-          prev.sectionLabel = visitLabel;
-        }
-        continue;
-      }
 
       let isJump = false;
       if (prev) {
-        const prevOrd = prev.pageIndex * 2 + (prev.slice === PAGE_VIEW_SLICES.BOTTOM ? 1 : 0);
-        const curOrd = p * 2 + (sl === PAGE_VIEW_SLICES.BOTTOM ? 1 : 0);
-        isJump = curOrd < prevOrd;
+        if (v.pageIndex < prev.pageIndex) isJump = true;
+        else if (v.pageIndex === prev.pageIndex && v.systemStart < prev.systemStart) isJump = true;
+        else if (
+          v.pageIndex === prev.pageIndex &&
+          v.systemStart === prev.systemStart &&
+          v.focusX < prev.focusX - 0.14
+        ) {
+          isJump = true;
+        }
       }
 
-      sawFirstEndingOnLastStep = segLabelLower.includes('1st');
+      // Merge contiguous right-tail continuation (e.g. 1st Ending bar at end of staff)
+      if (
+        prev &&
+        !isJump &&
+        winW < 0.92 &&
+        prev.pageIndex === v.pageIndex &&
+        prev.systemStart === v.systemStart &&
+        prev.systemEnd === v.systemEnd &&
+        steps.length >= 2
+      ) {
+        const prevPrev = steps[steps.length - 2];
+        if (
+          prevPrev.pageIndex === prev.pageIndex &&
+          prevPrev.systemStart === prev.systemStart &&
+          prevPrev.systemEnd === prev.systemEnd
+        ) {
+          const prevPrevRight = prevPrev.focusX + winW * 0.5;
+          const uncoveredLeft = Math.max(prev.bx0, prevPrevRight - 0.06);
+          const combinedRight = Math.max(prev.bx1, v.bx1);
+          if (combinedRight - uncoveredLeft <= winW) {
+            prev.focusX = clampCenter(combinedRight - winW * 0.5, winW);
+            prev.bx1 = combinedRight;
+            sawFirstEndingOnLastStep = applyMergedLabel(
+              prev,
+              segLabel,
+              visitLabel,
+              isEndingLabel,
+              isRepeatSeg,
+              sawFirstEndingOnLastStep
+            );
+            continue;
+          }
+        }
+      }
+
+      const sameCamera =
+        prev &&
+        prev.pageIndex === v.pageIndex &&
+        Math.abs(prev.focusX - v.focusX) < 0.08 &&
+        Math.abs(prev.focusY - v.focusY) < 0.08;
+      const alreadyVisibleSameSys =
+        prev &&
+        prev.pageIndex === v.pageIndex &&
+        prev.systemStart === v.systemStart &&
+        !isJump &&
+        boxFitsInsideWindow(v.bx0, v.bx1, v.bandY0, v.bandY1, prev.focusX, prev.focusY, winW, winH);
+      const fullPageStationary = prev && prev.pageIndex === v.pageIndex && winW >= 0.92 && winH >= 0.92;
+      const bandStationary =
+        prev &&
+        prev.pageIndex === v.pageIndex &&
+        winW >= 0.92 &&
+        !isJump &&
+        Math.abs(prev.focusY - v.focusY) < 0.08;
+
+      if (
+        prev &&
+        (fullPageStationary ||
+          alreadyVisibleSameSys ||
+          bandStationary ||
+          (sameCamera && prev.systemStart === v.systemStart && prev.systemEnd === v.systemEnd))
+      ) {
+        sawFirstEndingOnLastStep = applyMergedLabel(
+          prev,
+          segLabel,
+          visitLabel,
+          isEndingLabel,
+          isRepeatSeg,
+          sawFirstEndingOnLastStep
+        );
+        continue;
+      }
+
+      sawFirstEndingOnLastStep = segLower.includes('1st');
       steps.push({
-        pageIndex: p,
-        slice: sl,
-        carolId: carol.id,
-        carolTitle: carol.title,
+        ...v,
         sectionLabel: visitLabel,
         isRepeatJump: isJump,
         hasInternalRepeat: false,
@@ -256,111 +552,62 @@ function buildStepsForCarol(carol, score, mode) {
   }
 
   if (!steps.length) {
-    return pageRange.map((p) => ({
-      pageIndex: p,
-      slice: PAGE_VIEW_SLICES.FULL,
-      carolId: carol.id,
-      carolTitle: carol.title,
-      sectionLabel: '',
-      isRepeatJump: false,
-      hasInternalRepeat: false,
-    }));
+    const pages = [];
+    for (let p = carol.startPageIndex; p <= carol.endPageIndex; p++) pages.push(p);
+    return buildFallbackGridSteps(carol, pages, winW, winH, isZoomed);
   }
   return steps;
 }
 
-export function buildPaginationSequence(doc, scoresByCarolId, mode = PAGINATION_VIEW_MODES.FULL_PAGE) {
-  if (!doc || !doc.pageCount) return [];
-  const scoresMap = scoresByCarolId instanceof Map ? scoresByCarolId : new Map();
-  const carols = doc.carols || [];
-  const carolByStart = new Map();
-  const coveredPages = new Set();
+export function buildCarolPaginationSequence({
+  carol,
+  fallbackPageIndex = 0,
+  score = null,
+  zoom = PHONE_DEFAULT_ZOOM,
+  viewportWidth = 395,
+  viewportHeight = 680,
+  pageAspect = DEFAULT_PAGE_ASPECT,
+}) {
+  const { widthFraction: winW, heightFraction: winH } = computeWindowFraction(
+    viewportWidth,
+    viewportHeight,
+    zoom,
+    pageAspect
+  );
+  const isZoomed = clampPaginationZoom(zoom) > 1.06 && (winW < 0.94 || winH < 0.94);
 
-  for (const c of carols) {
-    carolByStart.set(c.startPageIndex, c);
-    for (let p = c.startPageIndex; p <= c.endPageIndex; p++) {
-      coveredPages.add(p);
-    }
-  }
-
-  const rawSteps = [];
-  let page = 0;
-  while (page < doc.pageCount) {
-    const carol = carolByStart.get(page);
+  let rawSteps;
+  if (carol && score && score.notes && score.notes.length) {
+    rawSteps = buildScoreWindowSteps(carol, score, winW, winH, isZoomed);
+  } else {
+    const pages = [];
     if (carol) {
-      const score = scoresMap.get(carol.id) || null;
-      const carolSteps = buildStepsForCarol(carol, score, mode);
-      rawSteps.push(...carolSteps);
-      page = Math.max(page + 1, carol.endPageIndex + 1);
-    } else if (!coveredPages.has(page)) {
-      let label = '';
-      if (doc.isBundledDefault && page === 0) label = 'Cover';
-      else if (doc.isBundledDefault && page === 1) label = 'Table of Contents';
-      else if (doc.isBundledDefault && page === doc.pageCount - 1) label = 'Back Cover';
-
-      if (mode === PAGINATION_VIEW_MODES.HALF_PAGE && !doc.isBundledDefault) {
-        rawSteps.push({
-          pageIndex: page,
-          slice: PAGE_VIEW_SLICES.TOP,
-          carolId: null,
-          carolTitle: null,
-          sectionLabel: label,
-          isRepeatJump: false,
-          hasInternalRepeat: false,
-        });
-        rawSteps.push({
-          pageIndex: page,
-          slice: PAGE_VIEW_SLICES.BOTTOM,
-          carolId: null,
-          carolTitle: null,
-          sectionLabel: label,
-          isRepeatJump: false,
-          hasInternalRepeat: false,
-        });
-      } else {
-        rawSteps.push({
-          pageIndex: page,
-          slice: PAGE_VIEW_SLICES.FULL,
-          carolId: null,
-          carolTitle: null,
-          sectionLabel: label,
-          isRepeatJump: false,
-          hasInternalRepeat: false,
-        });
-      }
-      page++;
+      for (let p = carol.startPageIndex; p <= carol.endPageIndex; p++) pages.push(p);
     } else {
-      page++;
+      pages.push(Math.max(0, fallbackPageIndex));
     }
+    rawSteps = buildFallbackGridSteps(carol, pages, winW, winH, isZoomed);
   }
 
-  const totalsByCarol = new Map();
-  for (const r of rawSteps) {
-    if (r.carolId) {
-      totalsByCarol.set(r.carolId, (totalsByCarol.get(r.carolId) || 0) + 1);
-    }
-  }
-  const seenByCarol = new Map();
-
-  return rawSteps.map((raw, idx) => {
-    let carolStepNumber = 1;
-    let carolStepCount = 1;
-    if (raw.carolId) {
-      carolStepNumber = (seenByCarol.get(raw.carolId) || 0) + 1;
-      seenByCarol.set(raw.carolId, carolStepNumber);
-      carolStepCount = totalsByCarol.get(raw.carolId) || 1;
-    }
-    return {
-      stepIndex: idx,
-      pageIndex: raw.pageIndex,
-      slice: raw.slice,
-      carolId: raw.carolId,
-      carolTitle: raw.carolTitle,
-      sectionLabel: raw.sectionLabel,
-      isRepeatJump: raw.isRepeatJump,
-      hasInternalRepeat: raw.hasInternalRepeat,
-      carolStepNumber,
-      carolStepCount,
-    };
-  });
+  const total = Math.max(1, rawSteps.length);
+  return rawSteps.map((raw, idx) => ({
+    stepIndex: idx,
+    pageIndex: raw.pageIndex,
+    focusX: raw.focusX,
+    focusY: raw.focusY,
+    activeBandY0: raw.bandY0,
+    activeBandY1: raw.bandY1,
+    highlightActiveBand: raw.highlightActiveBand,
+    systemStart: raw.systemStart,
+    systemEnd: raw.systemEnd,
+    paneNumber: raw.paneNumber,
+    paneCount: raw.paneCount,
+    carolId: carol?.id || null,
+    carolTitle: carol?.title || null,
+    sectionLabel: raw.sectionLabel,
+    isRepeatJump: raw.isRepeatJump,
+    hasInternalRepeat: raw.hasInternalRepeat,
+    carolStepNumber: idx + 1,
+    carolStepCount: total,
+  }));
 }
