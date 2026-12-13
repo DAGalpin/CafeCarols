@@ -612,6 +612,14 @@ button:focus-visible, input:focus-visible {
   cursor: grabbing;
 }
 
+.sheet-stage.is-pagination-mode:not(.is-zoomed) {
+  cursor: pointer;
+}
+
+.sheet-stage.has-pagination-bar {
+  padding-bottom: max(84px, calc(76px + env(safe-area-inset-bottom)));
+}
+
 .sheet-page-frame {
   position: relative;
   height: 100%;
@@ -624,6 +632,10 @@ button:focus-visible, input:focus-visible {
   overflow: hidden;
   transform-origin: center center;
   will-change: transform;
+}
+
+.sheet-page-frame.is-slice-animating {
+  transition: transform 0.23s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Portrait screens where width constrains before height */
@@ -1647,6 +1659,203 @@ button:focus-visible, input:focus-visible {
 }
 
 /* ============================================================================
+   Tap-to-Paginate Flow HUD & Directional / Repeat Flash Cues
+   ============================================================================ */
+
+.stage-tap-cue {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 25;
+  animation: fadeIn 0.09s ease;
+}
+
+.stage-tap-cue--left {
+  left: 0;
+  background: linear-gradient(90deg, rgba(243, 218, 158, 0.28) 0%, transparent 100%);
+}
+
+.stage-tap-cue--right {
+  right: 0;
+  background: linear-gradient(270deg, rgba(243, 218, 158, 0.28) 0%, transparent 100%);
+}
+
+.stage-tap-cue__pill {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(22, 41, 28, 0.88);
+  border: 1px solid rgba(243, 218, 158, 0.72);
+  color: var(--fairy-gold);
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.stage-repeat-cue {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(164, 41, 31, 0.95);
+  border: 1.5px solid var(--fairy-gold);
+  color: var(--fairy-gold);
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 28;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  animation: fadeIn 0.11s ease;
+}
+
+.pagination-bar {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(640px, calc(100% - 18px));
+  padding: 7px 9px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(22, 41, 28, 0.95) 0%, rgba(16, 30, 21, 0.98) 100%);
+  border: 1.2px solid rgba(243, 218, 158, 0.72);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 22;
+}
+
+.flow-step-btn {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--pine-canopy);
+  border: 1px solid rgba(191, 155, 96, 0.58);
+  color: var(--vintage-cream);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.flow-step-btn:hover:not(:disabled) {
+  border-color: var(--fairy-gold);
+  color: var(--fairy-gold);
+}
+
+.flow-step-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.flow-step-btn:disabled {
+  background: rgba(33, 52, 36, 0.45);
+  border-color: rgba(191, 155, 96, 0.2);
+  color: rgba(233, 218, 192, 0.28);
+  cursor: default;
+}
+
+.flow-step-btn--repeat:not(:disabled) {
+  background: var(--holly-crimson);
+  border-color: var(--fairy-gold);
+  color: var(--fairy-gold);
+}
+
+.flow-step-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.pagination-bar__info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pagination-bar__top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.flow-counter-chip {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--pine-forest);
+  color: var(--fairy-gold);
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-context-badge {
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--pine-canopy);
+  color: var(--vintage-cream);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flow-context-badge--repeat {
+  background: var(--holly-crimson);
+  color: var(--fairy-gold);
+}
+
+.flow-context-badge--ending {
+  background: var(--holly-burgundy);
+  color: var(--fairy-gold);
+}
+
+.flow-tap-hint {
+  font-size: 0.7rem;
+  color: rgba(233, 218, 192, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pagination-bar__next {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: rgba(233, 218, 192, 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pagination-bar__next.is-repeat {
+  color: var(--fairy-gold);
+  font-weight: 700;
+}
+
+.flow-mode-toggle {
+  flex: 0 0 auto;
+}
+
+/* ============================================================================
    Floating Bottom-Right Launchers (when both popups dismissed)
    ============================================================================ */
 
@@ -2013,6 +2222,16 @@ button:focus-visible, input:focus-visible {
 
   .sheet-stage {
     padding: 8px 6px;
+  }
+
+  .sheet-stage.has-pagination-bar {
+    padding-bottom: max(82px, calc(74px + env(safe-area-inset-bottom)));
+  }
+
+  .pagination-bar {
+    width: calc(100% - 14px);
+    padding: 6px 7px;
+    gap: 6px;
   }
 
   .thumb-bar {

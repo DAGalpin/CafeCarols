@@ -75,6 +75,11 @@
           </button>
         </div>
 
+        <button id="btn-toggle-paginate" class="toolbar-btn" type="button" title="Toggle Tap-to-Paginate Repeat Flow (F)" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v3h-2V9h-4V5H7v14h4v2H5c-.55 0-1-.45-1-1V4c0-.55.45-1 1-1zm12.5 9.5L21 16l-3.5 3.5-1.42-1.42L17.17 17H11v-2h6.17l-1.09-1.08 1.42-1.42z"/></svg>
+          <span class="toolbar-btn__label">Flow</span>
+        </button>
+
         <button id="btn-toggle-thumb" class="toolbar-btn" type="button" title="Quick-thumb carols (B)" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
           <span class="toolbar-btn__label">Thumb</span>
@@ -157,6 +162,17 @@
       <div id="toast-banner" class="toast-banner is-hidden" role="status" aria-live="polite">
         <span class="toast-banner__dot" aria-hidden="true"></span>
         <span id="toast-banner-text"></span>
+      </div>
+
+      <!-- Tap-to-Paginate Directional & Repeat-Jump Flash Cues -->
+      <div id="stage-tap-cue-left" class="stage-tap-cue stage-tap-cue--left is-hidden" aria-hidden="true">
+        <span class="stage-tap-cue__pill">‹</span>
+      </div>
+      <div id="stage-tap-cue-right" class="stage-tap-cue stage-tap-cue--right is-hidden" aria-hidden="true">
+        <span class="stage-tap-cue__pill">›</span>
+      </div>
+      <div id="stage-repeat-cue" class="stage-repeat-cue is-hidden" role="status" aria-live="polite">
+        <span id="stage-repeat-cue-text">↩ Repeat</span>
       </div>
 
       <!-- Coordinate-locked Sheet Page + SATB Note Highlight Canvas -->
@@ -320,6 +336,35 @@
             <button id="btn-tempo-reset" class="tempo-pct-btn" type="button" title="Reset tempo to 100%">100%</button>
           </div>
         </div>
+      </section>
+
+      <!-- Floating Tap-to-Paginate Repeat Flow HUD -->
+      <section id="pagination-bar" class="pagination-bar is-hidden" aria-label="Tap-to-Paginate score flow">
+        <button id="btn-flow-prev" class="flow-step-btn" type="button" title="Previous step in flow (←)" aria-label="Previous step in flow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+        </button>
+
+        <div class="pagination-bar__info">
+          <div class="pagination-bar__top">
+            <span id="flow-step-counter" class="flow-counter-chip">p.1</span>
+            <span id="flow-context-badge" class="flow-context-badge is-hidden"></span>
+            <span id="flow-tap-hint" class="flow-tap-hint">Tap right → next</span>
+          </div>
+          <div id="flow-next-preview" class="pagination-bar__next">Next: p.2</div>
+        </div>
+
+        <div class="segmented-mini flow-mode-toggle" role="group" aria-label="Page framing mode">
+          <button id="btn-flow-mode-full" class="seg-btn is-active" type="button" title="Full page per tap">Full</button>
+          <button id="btn-flow-mode-half" class="seg-btn" type="button" title="Top &amp; Bottom half per tap">Half</button>
+        </div>
+
+        <button id="btn-flow-next" class="flow-step-btn" type="button" title="Next step in flow (→)" aria-label="Next step in flow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg>
+        </button>
+
+        <button id="btn-flow-close" class="icon-btn icon-btn--compact" type="button" title="Exit Tap Flow (F)" aria-label="Exit Tap Flow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
       </section>
 
       <!-- Compact Floating Launchers when Both Bottom Panels are Closed -->

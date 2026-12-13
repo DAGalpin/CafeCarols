@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cafe-carolers-web-v13';
+const CACHE_NAME = 'cafe-carolers-web-v14';
 
 const CORE_ASSETS = [
   './',
@@ -11,6 +11,7 @@ const CORE_ASSETS = [
   './js/sf2Player.js',
   './js/searchEngine.js',
   './js/thumbBrowser.js',
+  './js/paginationEngine.js',
   './js/wakeLock.js',
   './js/scoreEngine.js',
   './js/pianoKeyboard.js',
