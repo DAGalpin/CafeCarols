@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cafe-carolers-web-v15';
+const CACHE_NAME = 'cafe-carolers-web-v16';
 
 const CORE_ASSETS = [
   './',

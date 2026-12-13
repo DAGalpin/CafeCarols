@@ -4,11 +4,8 @@
  *
  * Scopes strictly to the active carol (looping seamlessly back to the start on repeat when
  * tapping past the end) and dynamically computes musical reading windows for ANY user zoom
- * level (1.0x..3.5x) and viewport aspect ratio:
- * - Phone default (~200%): walks system-by-system left-to-right across overlapping measure panes,
- *   jumping directly to written repeats & 1st/2nd endings.
- * - Landscape zoomed: packs complete musical systems into vertical bands with zero cut staves.
- * - Tablet/Desktop 100% fit: frames complete pages with cross-page repeat support.
+ * level (1.0x..3.5x) and viewport aspect ratio — with exact unfolded beat handoffs so Practice
+ * Mode playback follows every window, repeat jump, and 1st/2nd ending with 100% note visibility.
  */
 
 export const MIN_PAGINATION_ZOOM = 1.0;
@@ -127,6 +124,19 @@ export function tapDirectionForNormalizedX(nx) {
   return nx < 0.30 ? -1 : 1;
 }
 
+export function findStepIndexForUnfoldedBeat(steps, unfoldedBeat) {
+  if (!steps || !steps.length) return 0;
+  let best = 0;
+  for (let i = 0; i < steps.length; i++) {
+    if (unfoldedBeat >= steps[i].unfoldedStartBeat - 0.02) {
+      best = i;
+    } else {
+      break;
+    }
+  }
+  return best;
+}
+
 export function nextStepInCarol(currentIndex, passNumber, delta, totalSteps) {
   if (!totalSteps || totalSteps <= 0) return null;
   const safeIdx = Math.max(0, Math.min(totalSteps - 1, currentIndex));
@@ -202,12 +212,12 @@ function sliceAxis(a0, a1, winSize) {
   return out;
 }
 
-function boxFitsInsideWindow(x0, x1, y0, y1, cx, cy, winW, winH, pad = 0.02) {
+function boxFitsInsideWindow(x0, x1, y0, y1, cx, cy, winW, winH) {
   return (
-    x0 >= cx - winW * 0.5 - pad &&
-    x1 <= cx + winW * 0.5 + pad &&
-    y0 >= cy - winH * 0.5 - pad &&
-    y1 <= cy + winH * 0.5 + pad
+    x0 >= cx - winW * 0.5 &&
+    x1 <= cx + winW * 0.5 &&
+    y0 >= cy - winH * 0.5 &&
+    y1 <= cy + winH * 0.5
   );
 }
 
@@ -226,27 +236,36 @@ function detectPageSystems(pageNotes) {
   const groups = [];
   let cur = [];
   let prevX = -1;
+  let prevY = -1;
 
   for (const k of orderedKeys) {
     const col = colsMap.get(k);
     let sumX = 0;
-    for (const n of col) sumX += n.nx;
+    let sumY = 0;
+    for (const n of col) {
+      sumX += n.nx;
+      sumY += n.ny;
+    }
     const cx = sumX / col.length;
-    if (cur.length && cx < prevX - 0.22) {
+    const cy = sumY / col.length;
+    if (cur.length && (cx < prevX - 0.22 || (cy > prevY + 0.14 && cx < prevX - 0.05))) {
       groups.push(cur);
       cur = [];
     }
     cur.push(...col);
     prevX = cx;
+    prevY = cy;
   }
   if (cur.length) groups.push(cur);
 
   return groups.map((ns, idx) => {
+    const noteIds = new Set();
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
     for (const n of ns) {
+      noteIds.add(n.id);
       if (n.nx < minX) minX = n.nx;
       if (n.nx > maxX) maxX = n.nx;
       if (n.ny < minY) minY = n.ny;
@@ -254,6 +273,7 @@ function detectPageSystems(pageNotes) {
     }
     return {
       sysIndex: idx,
+      noteIds,
       x0: Math.max(0.03, minX - 0.06),
       x1: Math.min(0.97, maxX + 0.04),
       y0: Math.max(0.02, minY - 0.045),
@@ -311,11 +331,31 @@ function buildFallbackGridSteps(carol, pages, winW, winH, isZoomed) {
           sectionLabel: !carol && p === 0 ? 'Cover' : '',
           isRepeatJump: false,
           hasInternalRepeat: false,
+          unfoldedStartBeat: 0,
+          unfoldedEndBeat: 0,
+          segNotes: [],
+          segWrittenStart: 0,
+          segUnfoldedStart: 0,
         });
       });
     });
   }
   return out;
+}
+
+function minNoteStart(notes) {
+  let m = Infinity;
+  for (const n of notes) if (n.startBeat < m) m = n.startBeat;
+  return m;
+}
+
+function maxNoteEnd(notes) {
+  let m = -Infinity;
+  for (const n of notes) {
+    const e = n.endBeat != null ? n.endBeat : n.startBeat + (n.durationBeats || 0);
+    if (e > m) m = e;
+  }
+  return m;
 }
 
 function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
@@ -336,8 +376,13 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
   const segments = score.effectiveSegments || [];
   const steps = [];
   let sawFirstEndingOnLastStep = false;
+  let unfoldedCursor = 0;
 
   for (const seg of segments) {
+    const segLen = Math.max(0, seg.writtenEndBeat - seg.writtenStartBeat);
+    const segUnfoldedStart = unfoldedCursor;
+    unfoldedCursor += segLen;
+
     const segNotes = score.notes.filter(
       (n) => n.startBeat >= seg.writtenStartBeat - 0.01 && n.startBeat < seg.writtenEndBeat - 0.01
     );
@@ -357,7 +402,7 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
       const activeSystems = [];
 
       for (const sy of pageSystems) {
-        const sn = pageSegNotes.filter((n) => n.ny >= sy.y0 - 0.02 && n.ny <= sy.y1 + 0.02);
+        const sn = pageSegNotes.filter((n) => sy.noteIds.has(n.id));
         if (!sn.length) continue;
         let minX = Infinity;
         let maxX = -Infinity;
@@ -369,11 +414,15 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
           sy,
           sx0: Math.max(0.03, minX - 0.06),
           sx1: Math.min(0.97, maxX + 0.04),
+          notes: sn,
         });
       }
       if (!activeSystems.length) continue;
 
       if (winW >= 0.92 && winH >= 0.92) {
+        const allNotes = activeSystems.flatMap((a) => a.notes);
+        const ub0 = segUnfoldedStart + Math.max(0, minNoteStart(allNotes) - seg.writtenStartBeat);
+        const ub1 = segUnfoldedStart + Math.min(segLen, maxNoteEnd(allNotes) - seg.writtenStartBeat);
         segVisits.push({
           pageIndex: p,
           focusX: 0.5,
@@ -387,6 +436,11 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
           systemEnd: activeSystems[activeSystems.length - 1].sy.sysIndex,
           paneNumber: 1,
           paneCount: 1,
+          unfoldedStartBeat: ub0,
+          unfoldedEndBeat: ub1,
+          segNotes: allNotes,
+          segWrittenStart: seg.writtenStartBeat,
+          segUnfoldedStart,
         });
       } else if (winW >= 0.92) {
         let i = 0;
@@ -396,15 +450,19 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
           let y1 = activeSystems[i].sy.y1;
           let bx0 = activeSystems[i].sx0;
           let bx1 = activeSystems[i].sx1;
+          const bandNotes = [...activeSystems[i].notes];
           i++;
           while (i < activeSystems.length && activeSystems[i].sy.y1 - y0 <= winH * 0.94) {
             y1 = activeSystems[i].sy.y1;
             bx0 = Math.min(bx0, activeSystems[i].sx0);
             bx1 = Math.max(bx1, activeSystems[i].sx1);
+            bandNotes.push(...activeSystems[i].notes);
             i++;
           }
           const bandEnd = i - 1;
           const cy = clampCenter(0.5 * (y0 + y1), winH);
+          const ub0 = segUnfoldedStart + Math.max(0, minNoteStart(bandNotes) - seg.writtenStartBeat);
+          const ub1 = segUnfoldedStart + Math.min(segLen, maxNoteEnd(bandNotes) - seg.writtenStartBeat);
           segVisits.push({
             pageIndex: p,
             focusX: 0.5,
@@ -418,10 +476,15 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
             systemEnd: activeSystems[bandEnd].sy.sysIndex,
             paneNumber: 1,
             paneCount: 1,
+            unfoldedStartBeat: ub0,
+            unfoldedEndBeat: ub1,
+            segNotes: bandNotes,
+            segWrittenStart: seg.writtenStartBeat,
+            segUnfoldedStart,
           });
         }
       } else {
-        for (const { sy, sx0, sx1 } of activeSystems) {
+        for (const { sy, sx0, sx1, notes: sn } of activeSystems) {
           const xs = sliceAxis(sx0, sx1, winW);
           const sysH = sy.y1 - sy.y0;
           let cy;
@@ -431,7 +494,20 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
           } else {
             cy = clampCenter(0.5 * (sy.y0 + sy.y1), winH);
           }
+          const sysUb0 = segUnfoldedStart + Math.max(0, minNoteStart(sn) - seg.writtenStartBeat);
+          const sysUb1 = segUnfoldedStart + Math.min(segLen, maxNoteEnd(sn) - seg.writtenStartBeat);
+
           xs.forEach((cx, paneIdx) => {
+            const leftCut = paneIdx === 0 ? -1 : Math.max(cx - winW * 0.5 + 0.01, 0.5 * (xs[paneIdx - 1] + cx));
+            const rightCut = paneIdx === xs.length - 1 ? 2 : Math.min(cx + winW * 0.5 - 0.01, 0.5 * (cx + xs[paneIdx + 1]));
+            const paneNotes = sn.filter((n) => n.nx >= leftCut && n.nx < rightCut);
+            const ub0 = paneNotes.length
+              ? segUnfoldedStart + Math.max(0, minNoteStart(paneNotes) - seg.writtenStartBeat)
+              : sysUb0 + ((sysUb1 - sysUb0) * paneIdx) / xs.length;
+            const ub1 = paneNotes.length
+              ? segUnfoldedStart + Math.min(segLen, maxNoteEnd(paneNotes) - seg.writtenStartBeat)
+              : sysUb0 + ((sysUb1 - sysUb0) * (paneIdx + 1)) / xs.length;
+
             segVisits.push({
               pageIndex: p,
               focusX: cx,
@@ -445,6 +521,11 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
               systemEnd: sy.sysIndex,
               paneNumber: paneIdx + 1,
               paneCount: xs.length,
+              unfoldedStartBeat: ub0,
+              unfoldedEndBeat: ub1,
+              segNotes: sn,
+              segWrittenStart: seg.writtenStartBeat,
+              segUnfoldedStart,
             });
           });
         }
@@ -469,10 +550,11 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
         }
       }
 
-      // Merge contiguous right-tail continuation (e.g. 1st Ending bar at end of staff)
+      // Merge contiguous same-system right-tail continuation ONLY across forward panes (never repeat jumps)
       if (
         prev &&
         !isJump &&
+        !prev.isRepeatJump &&
         winW < 0.92 &&
         prev.pageIndex === v.pageIndex &&
         prev.systemStart === v.systemStart &&
@@ -483,14 +565,22 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
         if (
           prevPrev.pageIndex === prev.pageIndex &&
           prevPrev.systemStart === prev.systemStart &&
-          prevPrev.systemEnd === prev.systemEnd
+          prevPrev.systemEnd === prev.systemEnd &&
+          prevPrev.focusX < prev.focusX
         ) {
           const prevPrevRight = prevPrev.focusX + winW * 0.5;
           const uncoveredLeft = Math.max(prev.bx0, prevPrevRight - 0.06);
           const combinedRight = Math.max(prev.bx1, v.bx1);
           if (combinedRight - uncoveredLeft <= winW) {
-            prev.focusX = clampCenter(combinedRight - winW * 0.5, winW);
+            const newCx = clampCenter(combinedRight - winW * 0.5, winW);
+            prev.focusX = newCx;
             prev.bx1 = combinedRight;
+            prev.unfoldedEndBeat = Math.max(prev.unfoldedEndBeat, v.unfoldedEndBeat);
+            const newCut = Math.max(newCx - winW * 0.5 + 0.01, 0.5 * (prevPrev.focusX + newCx));
+            const lateNotes = prev.segNotes.filter((n) => n.nx >= newCut);
+            if (lateNotes.length) {
+              prev.unfoldedStartBeat = prev.segUnfoldedStart + Math.max(0, minNoteStart(lateNotes) - prev.segWrittenStart);
+            }
             sawFirstEndingOnLastStep = applyMergedLabel(
               prev,
               segLabel,
@@ -504,11 +594,6 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
         }
       }
 
-      const sameCamera =
-        prev &&
-        prev.pageIndex === v.pageIndex &&
-        Math.abs(prev.focusX - v.focusX) < 0.08 &&
-        Math.abs(prev.focusY - v.focusY) < 0.08;
       const alreadyVisibleSameSys =
         prev &&
         prev.pageIndex === v.pageIndex &&
@@ -523,13 +608,8 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
         !isJump &&
         Math.abs(prev.focusY - v.focusY) < 0.08;
 
-      if (
-        prev &&
-        (fullPageStationary ||
-          alreadyVisibleSameSys ||
-          bandStationary ||
-          (sameCamera && prev.systemStart === v.systemStart && prev.systemEnd === v.systemEnd))
-      ) {
+      if (prev && (fullPageStationary || alreadyVisibleSameSys || bandStationary)) {
+        prev.unfoldedEndBeat = Math.max(prev.unfoldedEndBeat, v.unfoldedEndBeat);
         sawFirstEndingOnLastStep = applyMergedLabel(
           prev,
           segLabel,
@@ -555,6 +635,12 @@ function buildScoreWindowSteps(carol, score, winW, winH, isZoomed) {
     const pages = [];
     for (let p = carol.startPageIndex; p <= carol.endPageIndex; p++) pages.push(p);
     return buildFallbackGridSteps(carol, pages, winW, winH, isZoomed);
+  }
+
+  for (let i = 1; i < steps.length; i++) {
+    if (steps[i].unfoldedStartBeat < steps[i - 1].unfoldedStartBeat) {
+      steps[i].unfoldedStartBeat = steps[i - 1].unfoldedStartBeat;
+    }
   }
   return steps;
 }
@@ -609,5 +695,7 @@ export function buildCarolPaginationSequence({
     hasInternalRepeat: raw.hasInternalRepeat,
     carolStepNumber: idx + 1,
     carolStepCount: total,
+    unfoldedStartBeat: raw.unfoldedStartBeat,
+    unfoldedEndBeat: raw.unfoldedEndBeat,
   }));
 }

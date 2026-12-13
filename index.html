@@ -335,6 +335,19 @@
             />
             <button id="btn-tempo-reset" class="tempo-pct-btn" type="button" title="Reset tempo to 100%">100%</button>
           </div>
+
+          <div class="practice-flow-row">
+            <button id="btn-practice-follow" class="practice-follow-btn is-active" type="button" aria-pressed="true" title="Automatically follow pagination windows during playback">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v3h-2V9h-4V5H7v14h4v2H5c-.55 0-1-.45-1-1V4c0-.55.45-1 1-1zm12.5 9.5L21 16l-3.5 3.5-1.42-1.42L17.17 17H11v-2h6.17l-1.09-1.08 1.42-1.42z"/></svg>
+              <span id="practice-follow-label">Follow Flow</span>
+            </button>
+            <span id="practice-flow-status" class="practice-flow-status">Tracking score</span>
+            <div id="practice-flow-zoom-wrap" class="flow-zoom-control" role="group" aria-label="Playback follow magnification">
+              <button id="btn-practice-zoom-out" class="flow-zoom-btn" type="button" title="Decrease follow magnification" aria-label="Decrease follow magnification">−</button>
+              <button id="btn-practice-zoom-toggle" class="flow-zoom-readout" type="button" title="Toggle between Fit (100%) and 200% zoom">200%</button>
+              <button id="btn-practice-zoom-in" class="flow-zoom-btn" type="button" title="Increase follow magnification" aria-label="Increase follow magnification">+</button>
+            </div>
+          </div>
         </div>
       </section>
 

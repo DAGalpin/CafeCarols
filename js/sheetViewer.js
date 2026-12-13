@@ -59,8 +59,9 @@ export class SheetMusicViewer {
     this.tx = 0;
     this.ty = 0;
 
-    // Single-carol dynamic Tap-to-Paginate camera state
+    // Single-carol dynamic Tap-to-Paginate / Practice-Follow camera state
     this.isPaginationMode = false;
+    this.enableTapToTurn = false;
     this.activePaginationStep = null;
     this.paginationZoom = 2.0;
     this.didPinchInGesture = false;
@@ -299,9 +300,10 @@ export class SheetMusicViewer {
     }
   }
 
-  setPaginationMode(enabled) {
+  setPaginationMode(enabled, { enableTapToTurn = true } = {}) {
     this.isPaginationMode = Boolean(enabled);
-    this.stageEl.classList.toggle('is-pagination-mode', this.isPaginationMode);
+    this.enableTapToTurn = Boolean(enabled && enableTapToTurn);
+    this.stageEl.classList.toggle('is-pagination-mode', this.enableTapToTurn);
     if (!this.isPaginationMode) {
       this.activePaginationStep = null;
       this.frameEl.classList.remove('is-slice-animating');
@@ -701,20 +703,31 @@ export class SheetMusicViewer {
 
       // Single / double tap when finger didn't drag and long-press didn't already trigger
       if (!this.movedDuringTap && !this.longPressFired) {
-        // In Tap-to-Paginate mode, fire single taps immediately (0 ms delay!) at ANY zoom level
-        // across both the sheet music and surrounding stage margins.
+        // In standalone Tap-to-Paginate mode, fire single taps immediately (0 ms delay!) at ANY zoom level;
+        // when Practice Mode is following pagination (enableTapToTurn === false), taps play notes cleanly!
         if (this.isPaginationMode) {
           this.lastTapTime = 0;
           this.lastTapPos = null;
-          if (shiftKey) {
+          if (this.enableTapToTurn) {
+            if (shiftKey) {
+              const coords = this.clientToNormalized(e.clientX, e.clientY);
+              if (coords) this.onNoteLongPress(this.currentPageIndex, coords.nx, coords.ny);
+            } else if (this.onPaginationTap) {
+              const stageRect = this.stageEl.getBoundingClientRect();
+              const nx = stageRect.width > 0
+                ? Math.max(0, Math.min(1, (e.clientX - stageRect.left) / stageRect.width))
+                : 0.5;
+              this.onPaginationTap(nx);
+            }
+          } else {
             const coords = this.clientToNormalized(e.clientX, e.clientY);
-            if (coords) this.onNoteLongPress(this.currentPageIndex, coords.nx, coords.ny);
-          } else if (this.onPaginationTap) {
-            const stageRect = this.stageEl.getBoundingClientRect();
-            const nx = stageRect.width > 0
-              ? Math.max(0, Math.min(1, (e.clientX - stageRect.left) / stageRect.width))
-              : 0.5;
-            this.onPaginationTap(nx);
+            if (coords) {
+              if (shiftKey) {
+                this.onNoteLongPress(this.currentPageIndex, coords.nx, coords.ny);
+              } else {
+                this.onNoteTap(this.currentPageIndex, coords.nx, coords.ny);
+              }
+            }
           }
           return;
         }

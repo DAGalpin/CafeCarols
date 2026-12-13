@@ -620,6 +620,10 @@ button:focus-visible, input:focus-visible {
   padding-bottom: max(84px, calc(76px + env(safe-area-inset-bottom)));
 }
 
+.sheet-stage.has-practice-panel {
+  padding-bottom: var(--practice-panel-clearance, 240px);
+}
+
 .sheet-page-frame {
   position: relative;
   height: 100%;
@@ -1656,6 +1660,53 @@ button:focus-visible, input:focus-visible {
 .tempo-pct-btn:hover {
   border-color: var(--fairy-gold);
   color: var(--fairy-gold);
+}
+
+.practice-flow-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(191, 155, 96, 0.2);
+}
+
+.practice-follow-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: rgba(22, 41, 28, 0.8);
+  border: 1px solid rgba(191, 155, 96, 0.35);
+  color: rgba(233, 218, 192, 0.78);
+  font-size: 0.72rem;
+  font-weight: 700;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.practice-follow-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.practice-follow-btn.is-active {
+  background: var(--holly-crimson);
+  border-color: var(--fairy-gold);
+  color: var(--fairy-gold);
+}
+
+.practice-flow-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.72rem;
+  color: rgba(233, 218, 192, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ============================================================================
