@@ -28,6 +28,7 @@ import {
   nextCarolForLetter,
   scrubberIndexForPage,
 } from './thumbBrowser.js';
+import { ScreenWakeLockController } from './wakeLock.js';
 
 const STORAGE_PREFS_KEY = 'cafe_carolers_web_prefs_v1';
 const STORAGE_OVERRIDES_KEY = 'cafe_carolers_web_key_overrides_v1';
@@ -48,6 +49,8 @@ class CafeCarolersWebApp {
   constructor() {
     this.synth = new CafeWebSynthesizer();
     this.practiceEngine = new ScorePlaybackEngine(this.synth);
+    this.wakeLock = new ScreenWakeLockController();
+    this.isPlayingSequence = false;
 
     this.bundledDoc = null;
     this.doc = null;
@@ -279,7 +282,9 @@ class CafeCarolersWebApp {
     // Subscribe to synth state (lights up piano keys live during arpeggios / root playback)
     this.synth.subscribe(({ activeMidiNotes, isPlayingSequence }) => {
       this.piano.setActiveMidiNotes(activeMidiNotes);
+      this.isPlayingSequence = Boolean(isPlayingSequence);
       this.el.btnStopSynth.classList.toggle('is-hidden', !isPlayingSequence);
+      this.syncWakeLock();
     });
 
     // Subscribe to Practice Mode playback engine
@@ -532,6 +537,14 @@ class CafeCarolersWebApp {
     window.addEventListener('keyup', (e) => {
       this.piano.handleComputerKeyUp(e);
     });
+    window.addEventListener('pagehide', () => {
+      this.wakeLock.release();
+    });
+  }
+
+  syncWakeLock() {
+    const active = Boolean(this.practiceEngine?.state?.isPlaying || this.isPlayingSequence);
+    this.wakeLock.setActive(active);
   }
 
   applyPrefsToUi() {
@@ -862,6 +875,7 @@ class CafeCarolersWebApp {
     this.cancelAutoPlay();
     this.practiceEngine.stopAndReleaseActiveVoices();
     this.synth.stopAll();
+    this.syncWakeLock();
   }
 
   shiftOctave(delta) {
@@ -1383,6 +1397,7 @@ class CafeCarolersWebApp {
   }
 
   renderPracticeState(snap) {
+    this.syncWakeLock();
     const hasScore = Boolean(snap.carolId && snap.totalBeats > 0);
 
     // Auto page-turn (forward or backward on multi-page repeats!)
