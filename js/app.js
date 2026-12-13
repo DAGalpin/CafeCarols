@@ -10,7 +10,14 @@ import {
   toMidiNote,
   tonicMidiNote,
 } from './musicTheory.js';
-import { PianoKeyboardComponent } from './pianoKeyboard.js';
+import {
+  DEFAULT_WHITE_KEY_WIDTH_PX,
+  PIANO_KEY_SIZE_PRESETS,
+  PianoKeyboardComponent,
+  clampWhiteKeyWidthPx,
+  matchingPresetOrNull,
+  sizeButtonLabel,
+} from './pianoKeyboard.js';
 import {
   CarolScore,
   ScorePlaybackEngine,
@@ -102,6 +109,7 @@ class CafeCarolersWebApp {
       tonicPlaybackMode: 'TONIC_ARPEGGIO',
       synthTimbre: 'WARM_PIANO',
       baseOctave: 4,
+      keyboardWhiteKeyWidthPx: DEFAULT_WHITE_KEY_WIDTH_PX,
     };
     try {
       const raw = localStorage.getItem(STORAGE_PREFS_KEY);
@@ -207,6 +215,9 @@ class CafeCarolersWebApp {
       btnOctDown: q('btn-oct-down'),
       octaveLabel: q('octave-label'),
       btnOctUp: q('btn-oct-up'),
+      btnKeySize: q('btn-key-size'),
+      keySizeLabel: q('key-size-label'),
+      keySizeMenu: q('key-size-menu'),
       pianoKeyboard: q('piano-keyboard'),
 
       // Practice Panel
@@ -271,10 +282,22 @@ class CafeCarolersWebApp {
     this.piano = new PianoKeyboardComponent(this.el.pianoKeyboard, {
       onNoteOn: (midi) => this.synth.noteOn(midi, 0.88, 0, true),
       onNoteOff: (midi) => this.synth.noteOff(midi, 0),
+      onLayoutChange: ({ whiteKeyWidthPx, rangeLabel, sizeLabel, persist }) => {
+        if (this.el.octaveLabel) this.el.octaveLabel.textContent = rangeLabel;
+        if (this.el.keySizeLabel) this.el.keySizeLabel.textContent = `Size: ${sizeLabel}`;
+        this.prefs.keyboardWhiteKeyWidthPx = clampWhiteKeyWidthPx(whiteKeyWidthPx);
+        this.renderKeySizeMenuState();
+        if (persist) {
+          this.savePrefs();
+        }
+      },
     });
+    this.isKeySizeMenuOpen = false;
+    this.lastAutoScrolledKeySig = null;
 
     // Build static button groups
     this.buildTimbreButtons();
+    this.buildKeySizeMenu();
     this.buildKeyPickerGrid();
     this.buildSatbButtons();
     this.buildSearchKeyFilters();
@@ -307,6 +330,61 @@ class CafeCarolersWebApp {
         this.applyPrefsToUi();
       });
       this.el.timbrePills.appendChild(btn);
+    }
+  }
+
+  buildKeySizeMenu() {
+    if (!this.el.keySizeMenu) return;
+    this.el.keySizeMenu.innerHTML = '';
+    for (const preset of PIANO_KEY_SIZE_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'key-size-option';
+      btn.setAttribute('role', 'menuitem');
+      btn.dataset.presetId = preset.id;
+      btn.innerHTML = `
+        <span class="key-size-option__title">${preset.menuTitle}</span>
+        <span class="key-size-option__sub">${preset.menuSubtitle}</span>
+      `;
+      btn.addEventListener('click', () => {
+        this.setKeySizeMenuOpen(false);
+        this.prefs.keyboardWhiteKeyWidthPx = preset.whiteKeyWidthPx;
+        this.savePrefs();
+        this.piano.setWhiteKeyWidthPx(preset.whiteKeyWidthPx, { preserveCenter: false, persist: false });
+      });
+      this.el.keySizeMenu.appendChild(btn);
+    }
+    const hint = document.createElement('div');
+    hint.className = 'key-size-menu__hint';
+    hint.textContent = '3 fingers: scroll • 4 fingers: pinch size';
+    this.el.keySizeMenu.appendChild(hint);
+    this.renderKeySizeMenuState();
+  }
+
+  setKeySizeMenuOpen(open) {
+    this.isKeySizeMenuOpen = Boolean(open);
+    if (this.el.keySizeMenu) {
+      this.el.keySizeMenu.classList.toggle('is-hidden', !this.isKeySizeMenuOpen);
+    }
+    if (this.el.btnKeySize) {
+      this.el.btnKeySize.setAttribute('aria-expanded', String(this.isKeySizeMenuOpen));
+    }
+  }
+
+  renderKeySizeMenuState() {
+    if (!this.el.keySizeMenu) return;
+    const activePreset = matchingPresetOrNull(this.prefs.keyboardWhiteKeyWidthPx);
+    for (const btn of this.el.keySizeMenu.querySelectorAll('.key-size-option')) {
+      const isSelected = Boolean(activePreset && btn.dataset.presetId === activePreset.id);
+      btn.classList.toggle('is-active', isSelected);
+      const titleEl = btn.querySelector('.key-size-option__title');
+      const preset = PIANO_KEY_SIZE_PRESETS.find((p) => p.id === btn.dataset.presetId);
+      if (titleEl && preset) {
+        titleEl.textContent = isSelected ? `✓ ${preset.menuTitle}` : preset.menuTitle;
+      }
+    }
+    if (this.el.keySizeLabel) {
+      this.el.keySizeLabel.textContent = `Size: ${sizeButtonLabel(this.prefs.keyboardWhiteKeyWidthPx)}`;
     }
   }
 
@@ -464,6 +542,15 @@ class CafeCarolersWebApp {
     });
     this.el.btnOctDown.addEventListener('click', () => this.shiftOctave(-1));
     this.el.btnOctUp.addEventListener('click', () => this.shiftOctave(1));
+    this.el.btnKeySize.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setKeySizeMenuOpen(!this.isKeySizeMenuOpen);
+    });
+    window.addEventListener('click', (e) => {
+      if (this.isKeySizeMenuOpen && !this.el.keySizeMenu.contains(e.target) && !this.el.btnKeySize.contains(e.target)) {
+        this.setKeySizeMenuOpen(false);
+      }
+    });
 
     // Practice Panel events
     this.el.btnPracticePlay.addEventListener('click', () => {
@@ -549,12 +636,13 @@ class CafeCarolersWebApp {
 
   applyPrefsToUi() {
     this.synth.setTimbre(this.prefs.synthTimbre);
-    this.piano.setBaseOctave(this.prefs.baseOctave);
+    this.piano.setWhiteKeyWidthPx(this.prefs.keyboardWhiteKeyWidthPx, { preserveCenter: false, persist: false });
+    this.piano.setBaseOctave(this.prefs.baseOctave, { autoScroll: true });
 
     this.el.chkAutoplay.checked = Boolean(this.prefs.autoPlayOnCarolChange);
     this.el.btnAutoplayRoot.classList.toggle('is-active', this.prefs.tonicPlaybackMode === 'ROOT_NOTE');
     this.el.btnAutoplayArp.classList.toggle('is-active', this.prefs.tonicPlaybackMode === 'TONIC_ARPEGGIO');
-    this.el.octaveLabel.textContent = `C${this.prefs.baseOctave}`;
+    this.renderKeySizeMenuState();
 
     for (const btn of this.el.timbrePills.querySelectorAll('.timbre-btn')) {
       btn.classList.toggle('is-active', btn.dataset.timbre === this.prefs.synthTimbre);
@@ -1312,10 +1400,16 @@ class CafeCarolersWebApp {
       this.el.fabQuickKey.classList.add('is-hidden');
     }
 
-    // Piano header key pill
+    // Piano header key pill + auto-scroll keyboard to reflect current key signature
     this.el.pianoKeyName.textContent = key ? key.displayName : 'C Major (Default)';
     this.el.pianoKeySource.textContent = det ? `${det.sourceLabel} • Tap to change` : 'Tap to choose key';
-    this.piano.setDetectedKey(key);
+    const anchor = this.currentCarol ? this.currentCarol.startPageIndex : this.currentPageIndex;
+    const keySigToken = key ? `${anchor}:${key.tonic.id}:${key.mode.id}` : null;
+    const shouldAutoScroll = Boolean(keySigToken && keySigToken !== this.lastAutoScrolledKeySig);
+    if (shouldAutoScroll) {
+      this.lastAutoScrolledKeySig = keySigToken;
+    }
+    this.piano.setDetectedKey(key, { autoScroll: shouldAutoScroll });
 
     // Extra starting / pickup pitches when different from tonic
     const extraPitches = (det?.startingPitches || []).filter(

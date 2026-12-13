@@ -234,8 +234,23 @@
 
             <div class="octave-control" role="group" aria-label="Keyboard octave">
               <button id="btn-oct-down" class="oct-btn" type="button" aria-label="Lower octave">−</button>
-              <span id="octave-label" class="octave-label">C4</span>
+              <span id="octave-label" class="octave-label">C4–C6</span>
               <button id="btn-oct-up" class="oct-btn" type="button" aria-label="Higher octave">+</button>
+            </div>
+
+            <div class="key-size-menu-wrap">
+              <button
+                id="btn-key-size"
+                class="key-size-btn"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                title="Choose keyboard size (or pinch with 4 fingers)"
+              >
+                <span id="key-size-label">Size: Medium</span>
+                <svg class="key-size-btn__caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
+              </button>
+              <div id="key-size-menu" class="key-size-menu is-hidden" role="menu" aria-label="Piano keyboard size"></div>
             </div>
           </div>
 
