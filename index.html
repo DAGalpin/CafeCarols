@@ -75,7 +75,7 @@
           </button>
         </div>
 
-        <button id="btn-toggle-paginate" class="toolbar-btn" type="button" title="Toggle Tap-to-Paginate Repeat Flow (F)" aria-pressed="false">
+        <button id="btn-toggle-paginate" class="toolbar-btn is-active" type="button" title="Toggle Tap-to-Paginate Repeat Flow (F)" aria-pressed="true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v3h-2V9h-4V5H7v14h4v2H5c-.55 0-1-.45-1-1V4c0-.55.45-1 1-1zm12.5 9.5L21 16l-3.5 3.5-1.42-1.42L17.17 17H11v-2h6.17l-1.09-1.08 1.42-1.42z"/></svg>
           <span class="toolbar-btn__label">Flow</span>
         </button>
@@ -95,7 +95,7 @@
           <span class="toolbar-btn__label">Practice</span>
         </button>
 
-        <button id="btn-toggle-piano" class="toolbar-btn toolbar-btn--accent" type="button" title="Toggle Pitch &amp; Piano Popup (K)" aria-pressed="true">
+        <button id="btn-toggle-piano" class="toolbar-btn toolbar-btn--accent" type="button" title="Toggle Pitch &amp; Piano Popup (K)" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 11.5h.25V19h-4.5v-4.5H10c.55 0 1-.45 1-1V5h2v8.5c0 .55.45 1 1 1zM5 5h2v8.5c0 .55.45 1 1 1h.25V19H5V5zm14 14h-3.25v-4.5H16c.55 0 1-.45 1-1V5h2v14z"/></svg>
           <span class="toolbar-btn__label">Piano</span>
         </button>
@@ -186,7 +186,7 @@
       </div>
 
       <!-- Floating Pitch & Finger-Played Piano Popup OVER the Sheet Music -->
-      <section id="piano-popup" class="floating-panel piano-popup" aria-label="Pitch and finger-played piano popup">
+      <section id="piano-popup" class="floating-panel piano-popup is-hidden" aria-label="Pitch and finger-played piano popup">
         <div class="piano-header">
           <button id="btn-key-picker" class="key-pill" type="button" aria-expanded="false" title="Click to override detected key">
             <span class="key-pill__dot" aria-hidden="true"></span>
@@ -342,6 +342,7 @@
               <span id="practice-follow-label">Follow Flow</span>
             </button>
             <span id="practice-flow-status" class="practice-flow-status">Tracking score</span>
+            <button id="btn-practice-scroll-style" class="flow-scroll-btn is-smooth" type="button" aria-pressed="true" title="Toggle pagination window scroll style (Fast Smooth vs Instant Snap)">Smooth</button>
             <div id="practice-flow-zoom-wrap" class="flow-zoom-control" role="group" aria-label="Playback follow magnification">
               <button id="btn-practice-zoom-out" class="flow-zoom-btn" type="button" title="Decrease follow magnification" aria-label="Decrease follow magnification">−</button>
               <button id="btn-practice-zoom-toggle" class="flow-zoom-readout" type="button" title="Toggle between Fit (100%) and 200% zoom">200%</button>
@@ -365,6 +366,8 @@
           </div>
           <div id="flow-next-preview" class="pagination-bar__next">Next: p.2</div>
         </div>
+
+        <button id="btn-flow-scroll-style" class="flow-scroll-btn is-smooth" type="button" aria-pressed="true" title="Toggle pagination window scroll style (Fast Smooth vs Instant Snap)">Smooth</button>
 
         <div class="flow-zoom-control" role="group" aria-label="Tap Flow magnification">
           <button id="btn-flow-zoom-out" class="flow-zoom-btn" type="button" title="Decrease Flow magnification" aria-label="Decrease Flow magnification">−</button>

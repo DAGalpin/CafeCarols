@@ -15,6 +15,21 @@ export const TABLET_DEFAULT_ZOOM = 1.0;
 export const DEFAULT_PAGE_ASPECT = 612 / 792;
 export const ZOOM_PRESETS = Object.freeze([1.0, 1.5, 2.0, 2.5, 3.0]);
 
+export const DEFAULT_PAGINATION_MODE_ENABLED = true;
+export const PAGINATION_SCROLL_STYLES = Object.freeze({
+  FAST_SMOOTH: 'FAST_SMOOTH',
+  INSTANT: 'INSTANT',
+});
+export const DEFAULT_PAGINATION_SCROLL_STYLE = PAGINATION_SCROLL_STYLES.FAST_SMOOTH;
+export const FAST_SMOOTH_SCROLL_DURATION_MS = 140;
+export const FAST_SMOOTH_SCROLL_EASING = 'cubic-bezier(0.18, 0.12, 0.82, 0.88)';
+
+export function normalizePaginationScrollStyle(value) {
+  return value === PAGINATION_SCROLL_STYLES.INSTANT
+    ? PAGINATION_SCROLL_STYLES.INSTANT
+    : PAGINATION_SCROLL_STYLES.FAST_SMOOTH;
+}
+
 export function clampPaginationZoom(zoom) {
   const n = Number(zoom);
   if (!Number.isFinite(n)) return TABLET_DEFAULT_ZOOM;

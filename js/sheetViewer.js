@@ -1,8 +1,11 @@
 import { detectKeyFromPageText } from './musicTheory.js';
 import {
+  DEFAULT_PAGINATION_SCROLL_STYLE,
+  PAGINATION_SCROLL_STYLES,
   clampPaginationZoom,
   computeCameraTranslation,
   computeFocusFromTranslation,
+  normalizePaginationScrollStyle,
 } from './paginationEngine.js';
 
 const PDFJS_CDN_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs';
@@ -64,6 +67,7 @@ export class SheetMusicViewer {
     this.enableTapToTurn = false;
     this.activePaginationStep = null;
     this.paginationZoom = 2.0;
+    this.paginationScrollStyle = DEFAULT_PAGINATION_SCROLL_STYLE;
     this.didPinchInGesture = false;
     this.didManualPanInGesture = false;
     this.lastReportedViewport = { w: 0, h: 0 };
@@ -194,11 +198,13 @@ export class SheetMusicViewer {
     this.preloadedImages.set(pageIndex, img);
   }
 
-  async showPage(pageIndex) {
+  async showPage(pageIndex, { slideDirection = 0 } = {}) {
     const clamped = Math.max(0, Math.min(this.totalPages - 1, pageIndex));
     this.currentPageIndex = clamped;
     this.resetZoom(false);
     const token = ++this.renderToken;
+    const useSmoothSlide = slideDirection !== 0 &&
+      this.paginationScrollStyle === PAGINATION_SCROLL_STYLES.FAST_SMOOTH;
 
     if (this.isBundled) {
       this.pdfCanvasEl.classList.add('is-hidden');
@@ -218,7 +224,7 @@ export class SheetMusicViewer {
       this.prewarmBundledPage(clamped + 1);
       this.prewarmBundledPage(clamped - 1);
       if (this.isPaginationMode && this.activePaginationStep) {
-        this.applyPaginationCamera(false);
+        this.applyPaginationCamera(false, { slideDirection: useSmoothSlide ? slideDirection : 0 });
       }
       this.drawHighlights();
       return;
@@ -249,7 +255,7 @@ export class SheetMusicViewer {
       this.loadingEl.classList.add('is-hidden');
       this.syncOverlayCanvasSize();
       if (this.isPaginationMode && this.activePaginationStep) {
-        this.applyPaginationCamera(false);
+        this.applyPaginationCamera(false, { slideDirection: useSmoothSlide ? slideDirection : 0 });
       }
       this.drawHighlights();
 
@@ -312,6 +318,13 @@ export class SheetMusicViewer {
     this.drawHighlights();
   }
 
+  setPaginationScrollStyle(style) {
+    this.paginationScrollStyle = normalizePaginationScrollStyle(style);
+    if (this.paginationScrollStyle !== PAGINATION_SCROLL_STYLES.FAST_SMOOTH) {
+      this.frameEl.classList.remove('is-slice-animating');
+    }
+  }
+
   setPaginationCamera(step, zoom, { animate = true } = {}) {
     this.activePaginationStep = step || null;
     this.paginationZoom = clampPaginationZoom(zoom);
@@ -321,7 +334,7 @@ export class SheetMusicViewer {
     this.drawHighlights();
   }
 
-  applyPaginationCamera(animate = false) {
+  applyPaginationCamera(animate = false, { slideDirection = 0 } = {}) {
     if (!this.isPaginationMode || !this.activePaginationStep) return;
     const { availW, availH, pageW, pageH } = this.getAvailableViewportMetrics();
     const targetZoom = clampPaginationZoom(this.paginationZoom);
@@ -334,11 +347,27 @@ export class SheetMusicViewer {
       availW,
       availH
     );
+    const allowSmooth = this.paginationScrollStyle === PAGINATION_SCROLL_STYLES.FAST_SMOOTH;
     this.scale = targetZoom;
     this.tx = tx;
     this.ty = ty;
-    this.frameEl.classList.toggle('is-slice-animating', Boolean(animate));
-    this.applyTransform();
+
+    if (allowSmooth && slideDirection !== 0) {
+      const leadOffset = (slideDirection > 0 ? 1 : -1) * Math.min(64, Math.max(36, availW * 0.12));
+      this.frameEl.classList.remove('is-slice-animating');
+      this.frameEl.style.transform = `translate3d(${tx + leadOffset}px, ${ty}px, 0) scale(${targetZoom})`;
+      void this.frameEl.offsetWidth;
+      this.frameEl.classList.add('is-slice-animating');
+      this.applyTransform();
+    } else {
+      const shouldAnimate = Boolean(animate) && allowSmooth;
+      const wasAnimating = this.frameEl.classList.contains('is-slice-animating');
+      if (shouldAnimate && !wasAnimating) {
+        void this.frameEl.offsetWidth;
+      }
+      this.frameEl.classList.toggle('is-slice-animating', shouldAnimate);
+      this.applyTransform();
+    }
     if (this.onZoomChange) this.onZoomChange(this.scale);
   }
 

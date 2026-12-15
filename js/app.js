@@ -11,8 +11,11 @@ import {
   tonicMidiNote,
 } from './musicTheory.js';
 import {
+  DEFAULT_PAGINATION_MODE_ENABLED,
+  DEFAULT_PAGINATION_SCROLL_STYLE,
   MAX_PAGINATION_ZOOM,
   MIN_PAGINATION_ZOOM,
+  PAGINATION_SCROLL_STYLES,
   PHONE_DEFAULT_ZOOM,
   buildCarolPaginationSequence,
   clampPaginationZoom,
@@ -23,6 +26,7 @@ import {
   formatStepPositionLabel,
   formatStepPreviewLabel,
   nextStepInCarol,
+  normalizePaginationScrollStyle,
   stepZoomPreset,
   tapDirectionForNormalizedX,
 } from './paginationEngine.js';
@@ -89,7 +93,9 @@ class CafeCarolersWebApp {
     this.currentPageIndex = 0;
     this.currentCarol = null;
     this.detectedKey = null;
-    this.isPianoPopupOpen = true;
+    this.isPaginationMode = Boolean(this.prefs.paginationModeEnabled);
+    this.paginationScrollStyle = normalizePaginationScrollStyle(this.prefs.paginationScrollStyle);
+    this.isPianoPopupOpen = !this.isPaginationMode;
     this.isPianoExpanded = true;
     this.isKeyPickerExpanded = false;
     this.pickerMode = MUSICAL_MODES.MAJOR;
@@ -100,7 +106,6 @@ class CafeCarolersWebApp {
     this.preScrubAnchorPage = null;
     this.isThumbScrubbing = false;
     this.thumbFilmstripCards = new Map();
-    this.isPaginationMode = false;
     this.isPracticeFollowPagination = true;
     this.lastFollowedPlaybackBeat = -1;
     this.paginationSteps = [];
@@ -139,6 +144,8 @@ class CafeCarolersWebApp {
       baseOctave: 4,
       keyboardWhiteKeyWidthPx: DEFAULT_WHITE_KEY_WIDTH_PX,
       paginationZoom: null,
+      paginationModeEnabled: DEFAULT_PAGINATION_MODE_ENABLED,
+      paginationScrollStyle: DEFAULT_PAGINATION_SCROLL_STYLE,
     };
     try {
       const raw = localStorage.getItem(STORAGE_PREFS_KEY);
@@ -231,6 +238,7 @@ class CafeCarolersWebApp {
       flowContextBadge: q('flow-context-badge'),
       flowTapHint: q('flow-tap-hint'),
       flowNextPreview: q('flow-next-preview'),
+      btnFlowScrollStyle: q('btn-flow-scroll-style'),
       btnFlowZoomOut: q('btn-flow-zoom-out'),
       btnFlowZoomToggle: q('btn-flow-zoom-toggle'),
       btnFlowZoomIn: q('btn-flow-zoom-in'),
@@ -290,6 +298,7 @@ class CafeCarolersWebApp {
       btnPracticeFollow: q('btn-practice-follow'),
       practiceFollowLabel: q('practice-follow-label'),
       practiceFlowStatus: q('practice-flow-status'),
+      btnPracticeScrollStyle: q('btn-practice-scroll-style'),
       practiceFlowZoomWrap: q('practice-flow-zoom-wrap'),
       btnPracticeZoomOut: q('btn-practice-zoom-out'),
       btnPracticeZoomToggle: q('btn-practice-zoom-toggle'),
@@ -537,6 +546,7 @@ class CafeCarolersWebApp {
     this.el.btnTogglePaginate.addEventListener('click', () => this.togglePaginationMode());
     this.el.btnFlowPrev.addEventListener('click', () => this.stepPagination(-1));
     this.el.btnFlowNext.addEventListener('click', () => this.stepPagination(+1));
+    this.el.btnFlowScrollStyle.addEventListener('click', () => this.togglePaginationScrollStyle());
     this.el.btnFlowZoomOut.addEventListener('click', () => this.stepPaginationZoom(-1));
     this.el.btnFlowZoomToggle.addEventListener('click', () => this.togglePaginationDefaultZoom());
     this.el.btnFlowZoomIn.addEventListener('click', () => this.stepPaginationZoom(+1));
@@ -653,6 +663,7 @@ class CafeCarolersWebApp {
     });
     this.el.btnTempoReset.addEventListener('click', () => this.practiceEngine.resetTempo());
     this.el.btnPracticeFollow.addEventListener('click', () => this.togglePracticeFollowPagination());
+    this.el.btnPracticeScrollStyle.addEventListener('click', () => this.togglePaginationScrollStyle());
     this.el.btnPracticeZoomOut.addEventListener('click', () => this.stepPaginationZoom(-1));
     this.el.btnPracticeZoomToggle.addEventListener('click', () => this.togglePaginationDefaultZoom());
     this.el.btnPracticeZoomIn.addEventListener('click', () => this.stepPaginationZoom(+1));
@@ -717,6 +728,7 @@ class CafeCarolersWebApp {
     this.synth.setTimbre(this.prefs.synthTimbre);
     this.piano.setWhiteKeyWidthPx(this.prefs.keyboardWhiteKeyWidthPx, { preserveCenter: false, persist: false });
     this.piano.setBaseOctave(this.prefs.baseOctave, { autoScroll: true });
+    this.viewer.setPaginationScrollStyle(this.paginationScrollStyle);
 
     this.el.chkAutoplay.checked = Boolean(this.prefs.autoPlayOnCarolChange);
     this.el.btnAutoplayRoot.classList.toggle('is-active', this.prefs.tonicPlaybackMode === 'ROOT_NOTE');
@@ -838,7 +850,7 @@ class CafeCarolersWebApp {
     ) || null;
   }
 
-  goToPage(pageIndex, { triggerAutoPlay = true, forceNewCarol = false, fromPaginationStep = false } = {}) {
+  goToPage(pageIndex, { triggerAutoPlay = true, forceNewCarol = false, fromPaginationStep = false, slideDirection = 0 } = {}) {
     if (!this.doc) return;
     const clamped = Math.max(0, Math.min(this.doc.pageCount - 1, pageIndex));
     this.currentPageIndex = clamped;
@@ -875,11 +887,11 @@ class CafeCarolersWebApp {
       : null;
     this.practiceEngine.loadScore(score);
 
-    // Render sheet image or PDF page, snapping camera cleanly to active pagination window
+    // Render sheet image or PDF page, framing active pagination window (with fast smooth slide on adjacent carol page turns)
     if (this.isCameraPaginationActive()) {
       this.viewer.setPaginationCamera(this.getCurrentPaginationStep(), this.paginationZoom, { animate: false });
     }
-    this.viewer.showPage(clamped);
+    this.viewer.showPage(clamped, { slideDirection });
 
     // Update detected key + auto-play logic
     if (forceNewCarol) this.lastAnnouncedCarolAnchorPage = null;
@@ -1101,6 +1113,10 @@ class CafeCarolersWebApp {
 
   // --- Single-Carol Repeat-Aware Dynamic Tap-to-Paginate & Practice Follow ---
 
+  hasPaginatableTarget() {
+    return Boolean(!this.doc || !this.doc.isBundledDefault || this.currentCarol);
+  }
+
   isCameraPaginationActive() {
     const hasPracticeScore = Boolean(
       this.practiceEngine?.state?.carolId &&
@@ -1108,7 +1124,7 @@ class CafeCarolersWebApp {
       this.practiceEngine.state.carolId === this.currentCarol.id
     );
     return Boolean(
-      this.isPaginationMode ||
+      (this.isPaginationMode && this.hasPaginatableTarget()) ||
       (this.isPracticePanelOpen && this.isPracticeFollowPagination && hasPracticeScore)
     );
   }
@@ -1180,6 +1196,8 @@ class CafeCarolersWebApp {
     }
     this.practiceEngine.pause();
     this.isPaginationMode = true;
+    this.prefs.paginationModeEnabled = true;
+    this.savePrefs();
     this.isPianoPopupOpen = false;
     this.isPracticePanelOpen = false;
     this.piano.releaseAllPointers();
@@ -1199,7 +1217,25 @@ class CafeCarolersWebApp {
     }
     this.syncWakeLock();
     const zoomPct = Math.round(this.paginationZoom * 100);
-    this.showToast(`Tap Flow ON (${zoomPct}%) • Pinch to adjust window`);
+    const styleLabel = this.paginationScrollStyle === PAGINATION_SCROLL_STYLES.FAST_SMOOTH ? 'Smooth' : 'Snap';
+    this.showToast(`Tap Flow ON (${zoomPct}% • ${styleLabel})`);
+  }
+
+  togglePaginationScrollStyle() {
+    const next = this.paginationScrollStyle === PAGINATION_SCROLL_STYLES.FAST_SMOOTH
+      ? PAGINATION_SCROLL_STYLES.INSTANT
+      : PAGINATION_SCROLL_STYLES.FAST_SMOOTH;
+    this.paginationScrollStyle = next;
+    this.prefs.paginationScrollStyle = next;
+    this.savePrefs();
+    this.viewer.setPaginationScrollStyle(next);
+    this.renderPaginationBar();
+    this.renderPracticeFollowUi();
+    this.showToast(
+      next === PAGINATION_SCROLL_STYLES.FAST_SMOOTH
+        ? 'Pagination scroll: Fast Smooth'
+        : 'Pagination scroll: Instant Snap'
+    );
   }
 
   togglePracticeFollowPagination() {
@@ -1223,6 +1259,8 @@ class CafeCarolersWebApp {
   closePaginationMode() {
     if (!this.isPaginationMode) return;
     this.isPaginationMode = false;
+    this.prefs.paginationModeEnabled = false;
+    this.savePrefs();
     this.clearPaginationCue();
     this.renderHeader();
     this.renderOverlayVisibility();
@@ -1340,7 +1378,13 @@ class CafeCarolersWebApp {
     }
 
     if (targetStep.pageIndex !== this.currentPageIndex) {
-      this.goToPage(targetStep.pageIndex, { triggerAutoPlay: false, fromPaginationStep: true });
+      const pageDiff = targetStep.pageIndex - this.currentPageIndex;
+      const slideDir = Math.abs(pageDiff) === 1 ? Math.sign(pageDiff) : 0;
+      this.goToPage(targetStep.pageIndex, {
+        triggerAutoPlay: false,
+        fromPaginationStep: true,
+        slideDirection: slideDir,
+      });
     } else {
       this.viewer.setPaginationCamera(targetStep, this.paginationZoom, { animate });
       this.renderHeader();
@@ -1352,10 +1396,17 @@ class CafeCarolersWebApp {
   renderPracticeFollowUi() {
     if (!this.el.btnPracticeFollow) return;
     const active = this.isCameraPaginationActive();
+    const isSmooth = this.paginationScrollStyle === PAGINATION_SCROLL_STYLES.FAST_SMOOTH;
     this.el.btnPracticeFollow.classList.toggle('is-active', active);
     this.el.btnPracticeFollow.setAttribute('aria-pressed', String(active));
     this.el.practiceFollowLabel.textContent = active ? 'Follow Flow' : 'Follow Off';
     this.el.practiceFlowZoomWrap.classList.toggle('is-hidden', !active);
+    if (this.el.btnPracticeScrollStyle) {
+      this.el.btnPracticeScrollStyle.classList.toggle('is-hidden', !active);
+      this.el.btnPracticeScrollStyle.classList.toggle('is-smooth', isSmooth);
+      this.el.btnPracticeScrollStyle.setAttribute('aria-pressed', String(isSmooth));
+      this.el.btnPracticeScrollStyle.textContent = isSmooth ? 'Smooth' : 'Snap';
+    }
 
     const step = this.getCurrentPaginationStep();
     if (active && step) {
@@ -1375,7 +1426,7 @@ class CafeCarolersWebApp {
   }
 
   handleDirectionalStep(delta) {
-    if (this.isPaginationMode) {
+    if (this.isPaginationMode && this.hasPaginatableTarget()) {
       this.stepPagination(delta);
     } else {
       this.goToPage(this.currentPageIndex + delta);
@@ -1383,7 +1434,7 @@ class CafeCarolersWebApp {
   }
 
   handlePaginationTap(nx) {
-    if (!this.isPaginationMode) return;
+    if (!this.isPaginationMode || !this.hasPaginatableTarget()) return;
     const delta = tapDirectionForNormalizedX(nx);
     this.stepPagination(delta);
   }
@@ -1421,7 +1472,13 @@ class CafeCarolersWebApp {
     this.flashPaginationCue(delta >= 0 ? 1 : -1, isForwardRepeatJump, cueLabel);
 
     if (targetStep.pageIndex !== this.currentPageIndex) {
-      this.goToPage(targetStep.pageIndex, { triggerAutoPlay: false, fromPaginationStep: true });
+      const pageDiff = targetStep.pageIndex - this.currentPageIndex;
+      const slideDir = Math.abs(pageDiff) === 1 ? Math.sign(pageDiff) : 0;
+      this.goToPage(targetStep.pageIndex, {
+        triggerAutoPlay: false,
+        fromPaginationStep: true,
+        slideDirection: slideDir,
+      });
     } else {
       this.viewer.setPaginationCamera(targetStep, this.paginationZoom, { animate: true });
       this.renderHeader();
@@ -1471,6 +1528,13 @@ class CafeCarolersWebApp {
     this.el.btnFlowZoomToggle.classList.toggle('is-magnified', this.paginationZoom > 1.08);
     this.el.btnFlowZoomOut.disabled = this.paginationZoom <= MIN_PAGINATION_ZOOM + 0.04;
     this.el.btnFlowZoomIn.disabled = this.paginationZoom >= MAX_PAGINATION_ZOOM - 0.04;
+
+    if (this.el.btnFlowScrollStyle) {
+      const isSmooth = this.paginationScrollStyle === PAGINATION_SCROLL_STYLES.FAST_SMOOTH;
+      this.el.btnFlowScrollStyle.classList.toggle('is-smooth', isSmooth);
+      this.el.btnFlowScrollStyle.setAttribute('aria-pressed', String(isSmooth));
+      this.el.btnFlowScrollStyle.textContent = isSmooth ? 'Smooth' : 'Snap';
+    }
 
     const nextIsRepeat = willWrap || Boolean(nextStep?.isRepeatJump);
     this.el.btnFlowNext.classList.toggle('flow-step-btn--repeat', nextIsRepeat);
@@ -1897,10 +1961,11 @@ class CafeCarolersWebApp {
     const songPrefix = this.currentCarol && this.doc.isBundledDefault ? `#${this.currentCarol.songNumber} • ` : '';
     this.el.pageSubtitle.textContent = `${songPrefix}p.${this.currentPageIndex + 1}/${total}`;
 
-    const atStart = this.isPaginationMode
+    const flowArrowsActive = this.isPaginationMode && this.hasPaginatableTarget() && !this.isPracticePanelOpen;
+    const atStart = flowArrowsActive
       ? !(this.paginationSteps.length && (this.paginationStepIndex > 0 || this.paginationPassNumber > 1))
       : this.currentPageIndex <= 0;
-    const atEnd = this.isPaginationMode
+    const atEnd = flowArrowsActive
       ? !this.paginationSteps.length
       : this.currentPageIndex >= total - 1;
     this.el.btnPrevPage.disabled = atStart;
@@ -1974,10 +2039,11 @@ class CafeCarolersWebApp {
   renderOverlayVisibility() {
     const showPractice = this.isPracticePanelOpen;
     const showPiano = this.isPianoPopupOpen && !this.isPracticePanelOpen;
-    const showPaginationBar = this.isPaginationMode && !showPractice && !showPiano;
+    const hasTarget = this.hasPaginatableTarget();
+    const showPaginationBar = this.isPaginationMode && hasTarget && !showPractice && !showPiano;
     const showLaunchers = !showPractice && !showPiano && !showPaginationBar;
     const cameraActive = this.isCameraPaginationActive();
-    const enableTapToTurn = this.isPaginationMode && !showPractice;
+    const enableTapToTurn = this.isPaginationMode && hasTarget && !showPractice;
 
     this.el.practicePanel.classList.toggle('is-hidden', !showPractice);
     this.el.pianoPopup.classList.toggle('is-hidden', !showPiano);
@@ -1994,6 +2060,15 @@ class CafeCarolersWebApp {
       this.el.stage.style.removeProperty('--practice-panel-clearance');
     }
 
+    const applyPianoClearance = showPiano && cameraActive;
+    this.el.stage.classList.toggle('has-piano-popup', applyPianoClearance);
+    if (applyPianoClearance) {
+      const pianoH = this.el.pianoPopup.offsetHeight || 225;
+      this.el.stage.style.setProperty('--piano-popup-clearance', `${pianoH + 22}px`);
+    } else {
+      this.el.stage.style.removeProperty('--piano-popup-clearance');
+    }
+
     this.viewer.setPaginationMode(cameraActive, { enableTapToTurn });
 
     this.el.pianoBody.classList.toggle('is-hidden', !this.isPianoExpanded);
@@ -2002,8 +2077,9 @@ class CafeCarolersWebApp {
       this.isPianoExpanded ? CHEVRON_DOWN_PATH : CHEVRON_UP_PATH
     );
 
-    this.el.btnTogglePaginate.classList.toggle('is-active', cameraActive);
-    this.el.btnTogglePaginate.setAttribute('aria-pressed', String(cameraActive));
+    const flowBtnActive = showPractice ? cameraActive : this.isPaginationMode;
+    this.el.btnTogglePaginate.classList.toggle('is-active', flowBtnActive);
+    this.el.btnTogglePaginate.setAttribute('aria-pressed', String(flowBtnActive));
     this.el.btnTogglePractice.classList.toggle('toolbar-btn--practice-active', showPractice);
     this.el.btnTogglePractice.setAttribute('aria-pressed', String(showPractice));
     this.el.btnTogglePiano.classList.toggle('is-active', showPiano);
@@ -2251,7 +2327,7 @@ class CafeCarolersWebApp {
           this.cancelAutoPlay();
           this.synth.cancelSequence();
           this.practiceEngine.togglePlayPause();
-        } else if (this.isPaginationMode && !this.isPianoPopupOpen) {
+        } else if (this.isPaginationMode && this.hasPaginatableTarget() && !this.isPianoPopupOpen) {
           this.stepPagination(+1);
         } else {
           this.playCurrentTonicWithPreferredMode();

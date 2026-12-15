@@ -624,6 +624,10 @@ button:focus-visible, input:focus-visible {
   padding-bottom: var(--practice-panel-clearance, 240px);
 }
 
+.sheet-stage.has-piano-popup {
+  padding-bottom: var(--piano-popup-clearance, 240px);
+}
+
 .sheet-page-frame {
   position: relative;
   height: 100%;
@@ -639,7 +643,7 @@ button:focus-visible, input:focus-visible {
 }
 
 .sheet-page-frame.is-slice-animating {
-  transition: transform 0.23s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 140ms cubic-bezier(0.18, 0.12, 0.82, 0.88);
 }
 
 /* Portrait screens where width constrains before height */
@@ -1900,6 +1904,34 @@ button:focus-visible, input:focus-visible {
 .pagination-bar__next.is-repeat {
   color: var(--fairy-gold);
   font-weight: 700;
+}
+
+.flow-scroll-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: rgba(33, 52, 36, 0.88);
+  border: 1px solid rgba(191, 155, 96, 0.38);
+  color: rgba(233, 218, 192, 0.8);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.flow-scroll-btn:hover {
+  border-color: var(--fairy-gold);
+  color: var(--fairy-gold);
+}
+
+.flow-scroll-btn.is-smooth {
+  background: var(--pine-canopy);
+  border-color: rgba(243, 218, 158, 0.68);
+  color: var(--fairy-gold);
 }
 
 .flow-zoom-control {
