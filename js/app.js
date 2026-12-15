@@ -1159,16 +1159,23 @@ class CafeCarolersWebApp {
     });
 
     const snap = this.practiceEngine?.state;
+    const hasScoreBeats = this.paginationSteps.some((s) => s.unfoldedEndBeat > s.unfoldedStartBeat);
     if (this.isPracticePanelOpen && snap?.carolId && snap.carolId === this.currentCarol?.id) {
       this.paginationStepIndex = findStepIndexForUnfoldedBeat(this.paginationSteps, snap.currentBeat);
     } else if (preservePosition && prevStep && prevStep.carolId === (this.currentCarol?.id || null)) {
-      this.paginationStepIndex = findNearestStepIndex(
-        this.paginationSteps,
-        this.currentPageIndex,
-        prevStep.focusX,
-        prevStep.focusY,
-        prevStep.sectionLabel
-      );
+      if (hasScoreBeats && prevStep.unfoldedEndBeat > prevStep.unfoldedStartBeat) {
+        const midBeat = 0.5 * (prevStep.unfoldedStartBeat + prevStep.unfoldedEndBeat);
+        this.paginationStepIndex = findStepIndexForUnfoldedBeat(this.paginationSteps, midBeat);
+      } else {
+        this.paginationStepIndex = findNearestStepIndex(
+          this.paginationSteps,
+          this.currentPageIndex,
+          prevStep.focusX,
+          prevStep.focusY,
+          prevStep.sectionLabel,
+          prevStep.systemStart
+        );
+      }
     } else {
       const firstOnPage = this.paginationSteps.findIndex((s) => s.pageIndex === this.currentPageIndex);
       this.paginationStepIndex = firstOnPage >= 0 ? firstOnPage : 0;
@@ -1326,7 +1333,8 @@ class CafeCarolersWebApp {
         this.currentPageIndex,
         focusX,
         focusY,
-        prevStep?.sectionLabel || null
+        prevStep?.sectionLabel || null,
+        prevStep?.systemStart ?? null
       );
       this.viewer.activePaginationStep = this.getCurrentPaginationStep();
       this.viewer.paginationZoom = clamped;

@@ -174,7 +174,14 @@ export function nextStepInCarol(currentIndex, passNumber, delta, totalSteps) {
   return null;
 }
 
-export function findNearestStepIndex(steps, pageIndex, focusX, focusY, preferredSectionLabel = null) {
+export function findNearestStepIndex(
+  steps,
+  pageIndex,
+  focusX,
+  focusY,
+  preferredSectionLabel = null,
+  preferredSystemStart = null
+) {
   if (!steps || !steps.length) return 0;
   const onPage = steps.filter((s) => s.pageIndex === pageIndex);
   if (!onPage.length) return 0;
@@ -188,12 +195,22 @@ export function findNearestStepIndex(steps, pageIndex, focusX, focusY, preferred
 
   let best = candidates[0];
   let bestDist = Infinity;
+  let bestSysDelta = Infinity;
   for (const s of candidates) {
     const dx = s.focusX - focusX;
     const dy = (s.focusY - focusY) * 1.35;
     const dist = Math.hypot(dx, dy);
-    if (dist < bestDist) {
+    const sysDelta = preferredSystemStart != null ? Math.abs(s.systemStart - preferredSystemStart) : 0;
+    const isBetter = (
+      preferredSystemStart != null &&
+      Math.abs(dist - bestDist) <= 0.004 &&
+      sysDelta !== bestSysDelta
+    )
+      ? sysDelta < bestSysDelta
+      : dist < bestDist;
+    if (isBetter) {
       bestDist = dist;
+      bestSysDelta = sysDelta;
       best = s;
     }
   }
